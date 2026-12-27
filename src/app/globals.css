@@ -1,0 +1,27 @@
+@import 'tailwindcss';
+
+:root {
+  --primary: #5CA7A7; --primary-hover: #4B9292; --primary-soft: #E6F2F1;
+  --ink: #000000; --white: #FFFFFF; --canvas: #F5F7F6;
+  --gray-50: #F8FAF9; --gray-100: #EDF1EF; --gray-200: #D6DFDC; --gray-500: #52615E; --gray-700: #263532;
+  --success: #176B4D; --success-soft: #E2F3EA; --warning: #805300; --warning-soft: #FFF1CE;
+  --error: #A32929; --error-soft: #FCE9E7; --info: #245D80; --info-soft: #E6F2F9; --focus: #064F52;
+  --elevation-card: 0 8px 24px rgb(0 0 0 / 6%); --elevation-overlay: 0 20px 48px rgb(0 0 0 / 16%);
+  --shape-sm: 8px; --shape-md: 12px; --shape-lg: 16px; --shape-xl: 24px; --shape-full: 9999px;
+}
+@theme inline {
+  --font-sans: var(--font-inter);
+  --color-primary: var(--primary); --color-primary-hover: var(--primary-hover); --color-primary-soft: var(--primary-soft);
+  --color-ink: var(--ink); --color-white: var(--white); --color-canvas: var(--canvas);
+  --color-gray-50: var(--gray-50); --color-gray-100: var(--gray-100); --color-gray-200: var(--gray-200); --color-gray-500: var(--gray-500); --color-gray-700: var(--gray-700);
+  --color-success: var(--success); --color-success-soft: var(--success-soft); --color-warning: var(--warning); --color-warning-soft: var(--warning-soft);
+  --color-error: var(--error); --color-error-soft: var(--error-soft); --color-info: var(--info); --color-info-soft: var(--info-soft); --color-focus: var(--focus);
+  --radius-sm: var(--shape-sm); --radius-md: var(--shape-md); --radius-lg: var(--shape-lg); --radius-xl: var(--shape-xl); --radius-full: var(--shape-full);
+  --shadow-card: var(--elevation-card); --shadow-overlay: var(--elevation-overlay);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-inter), sans-serif; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:not(:disabled), a { cursor: pointer; }
+button:disabled, input:disabled, select:disabled { opacity: .5; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

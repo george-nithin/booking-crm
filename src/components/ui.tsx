@@ -1,0 +1,18 @@
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
+import type { Status } from '@/lib/types';
+
+export function Button({ children, variant = 'primary', loading = false, className = '', disabled, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; loading?: boolean }) {
+  const variants = { primary: 'bg-primary hover:bg-primary-hover text-ink', secondary: 'border border-gray-200 bg-white hover:bg-gray-100 text-ink', ghost: 'hover:bg-gray-100 text-ink', danger: 'bg-error-soft text-error hover:bg-gray-100' };
+  return <button {...props} disabled={disabled || loading} aria-busy={loading || undefined} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors ${variants[variant]} ${className}`}>{loading && <span aria-hidden="true">◌</span>}{children}</button>;
+}
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) { return <section className={`rounded-xl bg-white p-6 shadow-card ${className}`}>{children}</section>; }
+export function Eyebrow({ children }: { children: ReactNode }) { return <p className="text-xs font-semibold uppercase tracking-[0.12em] text-gray-500">{children}</p>; }
+export function Avatar({ initials, size = 'md' }: { initials: string; size?: 'sm' | 'md' | 'lg' }) { const sizes = { sm: 'size-8', md: 'size-10', lg: 'size-12' }; return <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-ink ${sizes[size]}`}>{initials}</span>; }
+export function Badge({ status }: { status: Status }) {
+  const styles = { confirmed: 'bg-success-soft text-success', completed: 'bg-info-soft text-info', pending: 'bg-warning-soft text-warning', cancelled: 'bg-error-soft text-error' };
+  return <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${styles[status]}`}>{status}</span>;
+}
+export function TextField({ label, error, id, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; id: string }) { return <div className="space-y-2"><label htmlFor={id} className="block text-sm font-medium">{label}</label><input {...props} id={id} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} className={`min-h-11 w-full rounded-md border bg-white px-3 text-sm hover:border-gray-500 disabled:bg-gray-100 ${error ? 'border-error' : 'border-gray-200'}`} />{error && <p id={`${id}-error`} className="text-xs text-error">{error}</p>}</div>; }
+export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) { return <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm"><input type="checkbox" {...props} className="size-5 accent-primary" /><span>{label}</span></label>; }
+export function EmptyState({ title, detail }: { title: string; detail: string }) { return <div className="rounded-lg bg-gray-50 p-6 text-center"><p className="text-sm font-semibold">{title}</p><p className="mt-1 text-sm text-gray-500">{detail}</p></div>; }
+export function ListRow({ name, detail, initials }: { name: string; detail: string; initials: string }) { return <div className="flex items-center gap-3 border-b border-gray-700/20 py-3 last:border-0"><label className="flex min-h-11 flex-1 cursor-pointer items-center gap-3"><input aria-label={`Select ${name}`} type="checkbox" className="size-5 accent-ink" /><span><span className="block text-sm font-semibold">{name}</span><span className="block text-xs text-gray-700">{detail}</span></span></label><Avatar initials={initials} /></div>; }
