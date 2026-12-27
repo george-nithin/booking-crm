@@ -4,7 +4,9 @@ This document is the source of truth for all visual decisions. Implement values 
 
 ## Visual direction
 
-Calm, human and clinical without feeling cold. The reference is a softly rounded teal card with a small uppercase, letter-spaced heading and list rows containing a checkbox, name, muted subtitle and circular avatar aligned right. Use this pattern for schedules and patient lists. The reference screenshot itself was not supplied with this request; this specification follows its written description.
+Calm, human and clinical without feeling cold. The supplied references combine compact metric tiles, generous but information-rich rounded cards, clear black headings, slim navigation, patient lists with avatars, and structured day/week calendar grids. Take inspiration from their hierarchy and layout rather than copying a particular product. Adapt the blue, yellow and purple examples to the approved teal, black and neutral palette below. A softly rounded teal card with a small uppercase, letter-spaced heading and list rows containing a checkbox, name, muted subtitle and circular avatar aligned right remains the signature patient-list pattern.
+
+The phase-one preview should show a compact summary, upcoming appointments and a readable weekly schedule sample in an asymmetric card layout. Calendar events use pale teal or approved status-soft fills with black text. Patient information uses an avatar, primary name and muted supporting details; later phases may use a detail panel beside lists on larger screens and a stacked or modal view on mobile. A horizontal top bar and a quiet sidebar frame the content without competing with it. Do not imply that preview controls are connected to actual workflows.
 
 ## Color tokens
 
@@ -56,6 +58,7 @@ All controls require an accessible label, visible 2px focus outline with 2px off
 - **Modal:** white surface, xl radius, 24px padding, overlay shadow on a black translucent backdrop. Include labeled title, close control, focus trap, Escape close and focus restoration. Stack actions on small screens.
 - **Toast:** white or status-soft surface, md radius and card shadow, status text and dismiss control. Announce success/info with polite live region and errors assertively.
 - **Calendar:** 7-column semantic grid with 44px day targets; selected day primary with black text, today outlined, unavailable disabled. Provide labeled previous/next controls and keyboard navigation.
+- **Schedule preview:** an accessible day-by-day list with a responsive five-column layout at large widths; event cards have md radius, 12px padding and primary-soft or gray-50 surfaces. Times use xs semibold and names use sm semibold. Show days without bookings explicitly. In later phases, interactive day, week and month views include keyboard-accessible controls and retain the same visual treatment.
 - **Slot picker:** 44px outlined pill buttons in a responsive grid; selected primary with black text; unavailable disabled and labeled. Provide loading, no-slots and error/retry states.
 - **Sidebar:** desktop 256px white surface, gray-100 separator, 12px rounded navigation links. Active links use primary-soft and black. Mobile uses a dismissible navigation drawer and a visible menu button. Mark current page.
 - **Top bar:** 72px white surface with separator, page title, optional search and profile avatar; collapse optional content on mobile. Focus, disabled and loading use shared states.
