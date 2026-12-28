@@ -8,6 +8,8 @@ import { dayKey, displayDate, displayTime, type Doctor } from '@/lib/patient';
 import { BookingLine, Identity, Panel, Sections } from '../profiles/shared';
 import { Portrait, Message } from '../patient/shared';
 import { TimeOffForm } from '../doctor/availability';
+import { Attendance } from '../profiles/attendance';
+import { leaveName } from '@/lib/services/attendance';
 import { Modal } from '../feedback';
 import { Button } from '../ui';
 import { Active, useAdmin, useSave } from './common';
@@ -19,7 +21,7 @@ export function DoctorProfile({ doctor: d, close }: { doctor: Doctor; close: () 
   const [popup, setPopup] = useState<Popup | null>(null);
   const [leave, setLeave] = useState('');
   const { save, busy, error } = useSave(() => setLeave(''));
-  const schedule = scheduleFor(d, data.hours, data.doctorBlocks);
+  const schedule = scheduleFor(d, data.hours, data.doctorBlocks, data.schedules);
   const { total, visits, upcoming, cancelled } = bookingGroups(
     data.appointments.filter((a) => a.doctorId === d.id),
   );
@@ -49,7 +51,7 @@ export function DoctorProfile({ doctor: d, close }: { doctor: Doctor; close: () 
       <div className="row flex-wrap justify-between" key={b.id}>
         <div>
           <p className="text-sm font-medium">
-            {b.time ? 'Blocked slot' : 'Leave'} · {b.reason}
+            {b.time ? 'Blocked slot' : leaveName(b)} · {b.reason}
           </p>
           <p className="muted mt-1">{dates(b)}</p>
         </div>
@@ -82,6 +84,13 @@ export function DoctorProfile({ doctor: d, close }: { doctor: Doctor; close: () 
           select={select}
           names={['Overview', 'Bookings', 'Leave & availability']}
         />
+        {tab !== 'Bookings' && (
+          <Attendance
+            schedule={schedule}
+            name={d.name}
+            save={(mark) => send({ type: 'mark', doctorId: d.id, mark }, 'Attendance updated')}
+          />
+        )}
         {tab === 'Overview' ? (
           <div className="grid gap-4 md:grid-cols-2">
             <Panel icon={Stethoscope} title="Professional details">
@@ -187,8 +196,11 @@ export function DoctorProfile({ doctor: d, close }: { doctor: Doctor; close: () 
         <Modal open title={'Add leave · ' + d.name} onClose={() => setLeave('')}>
           <TimeOffForm
             leave
-            save={async ({ from, through, reason }) => {
-              await send({ type: 'leave', doctorId: d.id, from, through, reason }, 'Leave added');
+            save={async ({ from, through, reason, half }) => {
+              await send(
+                { type: 'leave', doctorId: d.id, from, through, reason, half },
+                'Leave added',
+              );
               setLeave('');
             }}
           />

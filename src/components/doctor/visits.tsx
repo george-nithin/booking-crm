@@ -370,7 +370,7 @@ export function FollowUps({ patientId }: { patientId?: string }) {
 }
 
 export function RecordView({ id }: { id: string }) {
-  const { data, open, change } = useDesk();
+  const { data, open, change, notify } = useDesk();
   const [chart, setChart] = useState<PatientChart>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
@@ -402,6 +402,17 @@ export function RecordView({ id }: { id: string }) {
   return (
     <PatientProfile
       chart={chart}
+      transfer={
+        chart.patient.ownerId === data.doctor.id
+          ? async (handoff) => {
+              await change({ type: 'transfer', handoff });
+              open(null);
+              notify({
+                text: chart.patient.name + ' transferred to ' + chart.doctors[handoff.to] + '.',
+              });
+            }
+          : undefined
+      }
       action={(a) => {
         const visit = data.visits.find((v) => v.id === a.id);
         if (!visit) return;
@@ -418,7 +429,7 @@ export function RecordView({ id }: { id: string }) {
         change,
         reason: (visitId) => data.visits.find((v) => v.id === visitId)?.reason,
         reports: doctorService.reports,
-        section: (tab) => <CareTasks key={tab} tab={tab} id={id} />,
+        section: chart.patient.ownerId===data.doctor.id ? (tab) => <CareTasks key={tab} tab={tab} id={id} /> : undefined,
       }}
     />
   );

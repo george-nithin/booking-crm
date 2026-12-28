@@ -152,31 +152,23 @@ function requirePatient(db: Store) {
   if (patient?.role !== 'patient') throw Error('Sign in as a patient to continue.');
   return patient;
 }
-// Only project the clinician's own appointment fields into the doctor demo.
-export function portalAppointments() {
-  return read().accounts.flatMap(({ data }, index) =>
-    data.bookings
-      .filter((b) => b.doctorId === clinician.id && b.payment !== 'failed')
-      .map((b) => ({
-        id: b.id,
-        date: b.date,
-        time: b.time,
-        patientId: data.directoryId ?? 'CLP-' + (index + 1),
-        name: data.profile.name,
-        kind: offerFor(b.offerId).name,
-        cancelled: !!b.cancelled,
-        pending: b.payment === 'pending',
-      })),
-  );
-}
 function slotsFor(db: Store, id: string, date: string) {
   const doctor = practiceCatalog().doctors.find((d) => d.id === id && !d.inactive);
   if (!doctor) return [];
-  const hours = scheduleFor(doctor, readHours(), settings()?.doctorBlocks);
-  const occupied =
-    id === clinician.id
-      ? savedClinic()?.visits.filter((v) => !v.portal && v.date === date && v.state !== 'Cancelled')
-      : [];
+  const clinic = savedClinic();
+  const hours = scheduleFor(
+    doctor,
+    clinic?.schedule ?? readHours(),
+    settings()?.doctorBlocks,
+    clinic?.schedules,
+  );
+  const occupied = clinic?.visits.filter(
+    (v) =>
+      !v.portal &&
+      (v.doctorId ?? clinician.id) === id &&
+      v.date === date &&
+      v.state !== 'Cancelled',
+  );
   if (date < dayKey() || date > offset(90)) return [];
   const booked = db.accounts
     .flatMap((a) => a.data.bookings)
@@ -336,10 +328,12 @@ export const patientService: PatientService = {
       );
       if (!offer.doctorIds.length) offer.inactive = true;
     }
-    const hours = readHours();
-    copy.doctors.find((d) => d.id === clinician.id)!.daysOff = weekdays
-      .map((_, i) => i)
-      .filter((i) => !hours.days.includes(i));
+    const clinic = savedClinic();
+    if (clinic)
+      for (const d of copy.doctors) {
+        const hours = scheduleFor(d, clinic.schedule, {}, clinic.schedules);
+        d.daysOff = weekdays.map((_, i) => i).filter((i) => !hours.days.includes(i));
+      }
     return copy;
   },
   async current() {

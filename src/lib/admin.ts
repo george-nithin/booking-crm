@@ -1,5 +1,14 @@
 import type { Booking, Catalog, Doctor, Offer, Profile, PackagePass } from './patient';
-import type { Block, Condition, Person, Schedule, VisitState } from './doctor';
+import type {
+  Block,
+  Condition,
+  Person,
+  Schedule,
+  VisitState,
+  Mark,
+  Handoff,
+  Transfer,
+} from './doctor';
 import { dayKey, offset } from './patient';
 import { slotTimes, available, scheduleFor } from './services/clinic-hours';
 import type { Report } from './reports';
@@ -59,6 +68,8 @@ export interface Appointment extends Pick<
 }
 export type Transaction = Booking & { patientId: string };
 export interface Dashboard extends Settings {
+  schedules?: Record<string, Schedule>;
+  transfers: Transfer[];
   conditions: Condition[];
   me: Member;
   access: Right[];
@@ -76,8 +87,17 @@ export type AdminAction =
   | { type: 'cancel' | 'settle' | 'refund'; id: string }
   | { type: 'profile'; id: string; profile: Profile }
   | { type: 'record'; patientId: string; title: string; body: string; files: File[] }
-  | { type: 'doctor'; doctor: Doctor }
-  | { type: 'leave'; doctorId: string; from: string; through: string; reason: string }
+  | { type: 'doctor'; doctor: Doctor; offers: string[] }
+  | { type: 'mark'; doctorId: string; mark: Mark }
+  | { type: 'transfer'; handoff: Handoff }
+  | {
+      type: 'leave';
+      doctorId: string;
+      from: string;
+      through: string;
+      reason: string;
+      half?: Block['half'];
+    }
   | { type: 'removeLeave'; doctorId: string; blockId: string }
   | { type: 'category'; category: Category }
   | { type: 'offer'; offer: Offer }
@@ -104,7 +124,9 @@ export function sameSlot(a: Target, b: Target) {
 }
 export function collision(
   data: Dashboard,
-  appointment: Pick<Appointment, 'id' | 'offerId' | 'patientId' | 'manual' | 'expires'>,
+  appointment: Pick<Appointment, 'id' | 'offerId' | 'patientId' | 'manual' | 'expires'> & {
+    doctorId?: string;
+  },
   to: Target,
 ) {
   const { date, time, doctorId } = to;
@@ -113,8 +135,8 @@ export function collision(
   if (!doctor || doctor.inactive) return 'Choose an active doctor.';
   if (!appointment.manual && (!offer || offer.inactive || !offer.doctorIds.includes(doctorId)))
     return 'This doctor does not offer that service.';
-  if (appointment.manual && doctorId !== 'rao')
-    return 'Move a clinic visit within Dr. Rao’s schedule.';
+  if (appointment.manual && doctorId !== appointment.doctorId)
+    return 'Use Transfer patient in the patient profile to change doctors for a clinic visit.';
   if (
     !date ||
     !time ||
@@ -128,7 +150,7 @@ export function collision(
   const slot = appointment.manual ? time.slice(0, 2) + ':00' : time;
   if (
     !slotTimes.includes(slot) ||
-    !available(scheduleFor(doctor, data.hours, data.doctorBlocks), date, slot)
+    !available(scheduleFor(doctor, data.hours, data.doctorBlocks, data.schedules), date, slot)
   )
     return 'This doctor is unavailable then.';
   const conflict = data.appointments.find(

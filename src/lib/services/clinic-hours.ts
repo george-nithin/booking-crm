@@ -12,7 +12,12 @@ export const defaultHours: Schedule = {
   blocks: [],
 };
 export function includesSlot(block: Omit<Block, 'id'>, date: string, time: string) {
-  return date >= block.from && date <= block.through && (!block.time || time === block.time);
+  return (
+    date >= block.from &&
+    date <= block.through &&
+    (!block.time || time === block.time) &&
+    (!block.half || block.half === (time < '13:00' ? 'am' : 'pm'))
+  );
 }
 export function savedClinic(): Clinic | null {
   const raw = localStorage.getItem(clinicKey);
@@ -33,8 +38,10 @@ export function scheduleFor(
   doctor: Doctor,
   clinic: Schedule,
   blocks: Record<string, Block[]> = {},
+  schedules: Record<string, Schedule> = {},
 ): Schedule {
   if (doctor.id === clinician.id) return clinic;
+  if (schedules[doctor.id]) return schedules[doctor.id];
   return {
     days: weekdays.map((_, i) => i).filter((i) => !doctor.daysOff.includes(i)),
     times: defaultHours.times,

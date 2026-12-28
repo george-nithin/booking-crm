@@ -8,11 +8,20 @@ import { sampleConditions } from './doctor-sample';
 export function encounters(config: Settings, c: Clinic, dir: ReturnType<typeof patientDirectory>) {
   const patients = dir.entries.map(({ id, data }) => {
     const source = c.people.find((p) => p.id === id);
-    return { ...source, id, profile: data.profile, name: data.profile.name };
+    const ownerId =
+      source?.ownerId ??
+      (source && !id.startsWith('CLP-')
+        ? c.doctor.id
+        : data.bookings.find((b) => !b.cancelled && b.payment !== 'failed')?.doctorId);
+    return { ...source, ownerId, id, profile: data.profile, name: data.profile.name };
   });
   for (const p of c.people)
     if (!p.id.startsWith('CLP-') && !patients.some((person) => person.id === p.id))
-      patients.push({ ...p, profile: { name: p.name, email: '', phone: '', dob: '' } });
+      patients.push({
+        ...p,
+        ownerId: p.ownerId ?? c.doctor.id,
+        profile: { name: p.name, email: '', phone: '', dob: '' },
+      });
   const payments = dir.entries.flatMap(({ id, data }) =>
     data.bookings.map((b) => ({ ...b, patientId: id })),
   );
@@ -45,11 +54,13 @@ export function encounters(config: Settings, c: Clinic, dir: ReturnType<typeof p
     };
   });
   const records = config.records.slice();
+  const author = (id?: string) =>
+    config.catalog.doctors.find((d) => d.id === id)?.name ?? c.doctor.name;
   for (const visit of c.visits) {
     if (!visit.portal)
       appointments.push({
         id: visit.id,
-        doctorId: c.doctor.id,
+        doctorId: visit.doctorId ?? c.doctor.id,
         patientId: visit.patientId,
         offerId: '',
         date: visit.date,
@@ -65,7 +76,7 @@ export function encounters(config: Settings, c: Clinic, dir: ReturnType<typeof p
         patientId: visit.patientId,
         title: visit.kind,
         body: visit.note,
-        author: c.doctor.name,
+        author: author(visit.doctorId),
       });
   }
   for (const file of c.files)
@@ -75,10 +86,14 @@ export function encounters(config: Settings, c: Clinic, dir: ReturnType<typeof p
       patientId: file.patientId,
       title: file.title,
       body: file.closed ? 'Closed case' : 'Open case',
-      author: c.doctor.name,
+      author: author(file.authorId),
     });
   appointments.sort(sequence);
   return {
+    catalog: config.catalog,
+    hours: c.schedule,
+    schedules: c.schedules,
+    transfers: c.transfers ?? [],
     patients,
     payments,
     passes,

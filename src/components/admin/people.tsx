@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { Paperclip, Plus } from 'lucide-react';
 import { dayKey, displayDate, displayTime, type Doctor } from '@/lib/patient';
-import { weekdays } from '@/lib/services/clinic-hours';
+import { scheduleFor, weekdays } from '@/lib/services/clinic-hours';
+import { attendanceDay, MarkAttendance } from '../profiles/attendance';
 import type { Client } from '@/lib/admin';
 import { Button, Checkbox, TextField } from '../ui';
 import { PageTitle, Portrait } from '../patient/shared';
@@ -68,7 +69,7 @@ function RowActions({ view, edit }: { view: () => void; edit: () => void }) {
   );
 }
 function Patients({ id, select }: Props) {
-  const { data, patient, can } = useAdmin();
+  const { data, patient, can, send } = useAdmin();
   const [view, show] = useState<{ id: string; tab?: 'Bookings' | 'Visits' }>();
   const [popup, set] = useState<Popup | null>(null);
   return (
@@ -117,6 +118,11 @@ function Patients({ id, select }: Props) {
         <Modal open wide title="Patient profile" onClose={() => show(undefined)}>
           <PatientProfile
             initialTab={view.tab}
+            transfer={
+              can('clinical') && can('schedule')
+                ? (handoff) => send({ type: 'transfer', handoff }, 'Patient transferred')
+                : undefined
+            }
             chart={patientChart(data, view.id, can('clinical'))}
             action={(a) => () => set({ type: 'edit', id: a.id })}
           />
@@ -173,13 +179,15 @@ function PatientForm({ p, close }: { p?: Client; close: () => void }) {
   );
 }
 function Doctors({ id, select }: Props) {
-  const { data, doctor } = useAdmin();
+  const { data, doctor, send } = useAdmin();
   const [view, show] = useState('');
+  const [mark, setMark] = useState('');
+  const schedule = (d: Doctor) => scheduleFor(d, data.hours, data.doctorBlocks, data.schedules);
   return (
     <>
       <SearchTable
         label="doctors"
-        columns={['Doctor', 'Languages', 'Clinic days', 'Status', 'Profile']}
+        columns={['Doctor', 'Clinic days', 'Today', 'Status', 'Profile']}
         rows={data.catalog.doctors.map((d) => ({
           id: d.id,
           open: () => show(d.id),
@@ -187,14 +195,19 @@ function Doctors({ id, select }: Props) {
           cells: [
             <div key="doctor" className="flex items-center gap-3">
               <Portrait person={d} className="size-12" />
-              <Line title={d.name} detail={d.specialty} />
+              <div><Line title={d.name} detail={d.specialty} /><p className="text-xs text-gray-500">{d.languages.join(' · ')}</p></div>
             </div>,
-            d.languages.join(', '),
-            weekdays
-              .filter((_, i) =>
-                d.id === 'rao' ? data.hours.days.includes(i) : !d.daysOff.includes(i),
-              )
-              .join(' · '),
+            weekdays.filter((_, i) => schedule(d).days.includes(i)).join(' · '),
+            <div key="today" className="flex flex-wrap items-center gap-x-3">
+              <span className="text-sm">{attendanceDay(schedule(d), dayKey()).label}</span>
+              <button
+                className="inline-link"
+                aria-label={'Mark attendance for ' + d.name}
+                onClick={() => setMark(d.id)}
+              >
+                Mark
+              </button>
+            </div>,
             <Active key="status" inactive={d.inactive} />,
             <RowActions key="actions" view={() => show(d.id)} edit={() => select(d.id)} />,
           ],
@@ -202,16 +215,29 @@ function Doctors({ id, select }: Props) {
       />
       {id !== null && <DoctorForm d={doctor(id)} close={() => select(null)} />}
       {view && doctor(view) && <DoctorProfile doctor={doctor(view)} close={() => show('')} />}
+      {mark && doctor(mark) && (
+        <MarkAttendance
+          initial={dayKey()}
+          schedule={schedule(doctor(mark))}
+          name={doctor(mark).name}
+          close={() => setMark('')}
+          save={(value) =>
+            send({ type: 'mark', doctorId: mark, mark: value }, 'Attendance updated')
+          }
+        />
+      )}
     </>
   );
 }
 function DoctorForm({ d, close }: { d?: Doctor; close: () => void }) {
+  const { data } = useAdmin();
   return (
     <Editor
       title={d ? 'Edit doctor' : 'Add doctor'}
       close={close}
       command={(f) => ({
         type: 'doctor',
+        offers: f.getAll('offer').map(String),
         doctor: {
           id: d?.id ?? '',
           photo: d?.photo ?? -1,
@@ -222,7 +248,7 @@ function DoctorForm({ d, close }: { d?: Doctor; close: () => void }) {
           languages: split(f, 'languages'),
           bio: text(f, 'bio'),
           inactive: f.has('inactive'),
-          daysOff: d?.id === 'rao' ? d.daysOff : f.getAll('off').map(Number),
+          daysOff: f.getAll('off').map(Number),
         },
       })}
     >
@@ -261,30 +287,40 @@ function DoctorForm({ d, close }: { d?: Doctor; close: () => void }) {
         defaultValue={d?.languages.join(', ')}
       />
       <Details name="bio" label="Biography" value={d?.bio} />
-      {d?.id === 'rao' ? (
-        <p className="muted">Manage clinic hours in the doctor workspace.</p>
-      ) : (
-        <fieldset>
-          <legend className="text-sm font-medium">Days off</legend>
-          <div className="flex flex-wrap gap-x-4">
-            {weekdays.map((day, i) => (
-              <Checkbox
-                key={day}
-                label={day}
-                name="off"
-                value={i}
-                defaultChecked={d ? d.daysOff.includes(i) : !i}
-              />
-            ))}
-          </div>
-        </fieldset>
-      )}
+      <fieldset>
+        <legend className="text-sm font-medium">Days off</legend>
+        <div className="flex flex-wrap gap-x-4">
+          {weekdays.map((day, i) => (
+            <Checkbox
+              key={day}
+              label={day}
+              name="off"
+              value={i}
+              defaultChecked={
+                d
+                  ? !scheduleFor(d, data.hours, data.doctorBlocks, data.schedules).days.includes(i)
+                  : !i
+              }
+            />
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className="text-sm font-medium">Services and packages</legend>
+        <div className="grid gap-x-3 sm:grid-cols-2">
+          {data.catalog.offers.map((o) => (
+            <Checkbox
+              key={o.id}
+              label={o.name + (o.inactive ? ' (inactive)' : '')}
+              name="offer"
+              value={o.id}
+              defaultChecked={!!d && o.doctorIds.includes(d.id)}
+            />
+          ))}
+        </div>
+        <p className="muted">Select the services patients can book with this doctor.</p>
+      </fieldset>
       <Checkbox label="Inactive" name="inactive" defaultChecked={d?.inactive} />
-      {!d && (
-        <p className="muted">
-          After saving, assign services and packages in Catalogue to enable bookings.
-        </p>
-      )}
     </Editor>
   );
 }

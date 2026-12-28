@@ -16,7 +16,7 @@ import { type Clinic, type Update } from '@/lib/doctor';
 import { doctorService } from '@/lib/services/doctor-service';
 import { adminService } from '@/lib/services/admin-service';
 import { Brand, Portrait } from '../patient/shared';
-import { ActionLink, Button } from '../ui';
+import { ActionLink, Button, SelectField } from '../ui';
 import { DeskNotice, Modal } from '../feedback';
 import { DeskContext, useDesk, type View, type Notice } from './context';
 import { Consultation, FollowUps, RecordView, VisitDetails, WalkIn } from './visits';
@@ -123,6 +123,20 @@ function Dialog({ view }: { view: View }) {
             </div>
           </div>
           <p className="muted">Use fictional details only. Changes stay in this browser.</p>
+          <SelectField
+            label="Switch demo doctor"
+            value={data.doctor.id}
+            onChange={(e) => {
+              doctorService.switchDoctor(e.target.value);
+              window.location.reload();
+            }}
+          >
+            {data.roster?.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} · {d.specialty}
+              </option>
+            ))}
+          </SelectField>
           <Link
             href="/patient"
             onClick={() => sessionStorage.setItem('careline.role', 'patient')}

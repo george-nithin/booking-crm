@@ -15,9 +15,11 @@ export function Patients() {
       (p) =>
         (p.name + ' ' + p.id).toLowerCase().includes(term.trim().toLowerCase()) &&
         (!filter ||
-          (filter === 'case'
-            ? data.files.some((f) => f.patientId === p.id && !f.closed)
-            : data.followUps.some((f) => f.patientId === p.id && !f.done))),
+          (filter === 'assigned'
+            ? p.ownerId === data.doctor.id
+            : filter === 'case'
+              ? data.files.some((f) => f.patientId === p.id && !f.closed)
+              : data.followUps.some((f) => f.patientId === p.id && !f.done))),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
@@ -41,6 +43,7 @@ export function Patients() {
           />
           <SelectField label="Show" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">All patients</option>
+            <option value="assigned">Assigned to me</option>
             <option value="case">Open cases</option>
             <option value="follow">Pending follow-ups</option>
           </SelectField>
@@ -67,6 +70,11 @@ export function Patients() {
                   <span>
                     <span className="block font-semibold">{p.name}</span>
                     <span className="muted">{details(p)}</span>
+                    {p.ownerId && p.ownerId !== data.doctor.id && (
+                      <span className="muted block">
+                        Assigned to {data.roster?.find((d) => d.id === p.ownerId)?.name}
+                      </span>
+                    )}
                   </span>
                   <span className="muted">
                     {latest ? 'Last visit · ' + displayDate(latest.date) : 'No past visits'}

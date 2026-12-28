@@ -10,6 +10,9 @@ import {
 } from '../admin';
 import { dayKey, offset, displayDate, displayTime } from '../patient';
 import type { Clinic } from '../doctor';
+import { addBlock, markDay, prepareSchedules } from './attendance';
+import { patientChart } from '../profiles';
+import { transferCare } from './transfers';
 import { encounters } from './encounters';
 import { clinician, clinicKey, savedClinic } from './clinic-hours';
 import { sampleClinic } from './doctor-sample';
@@ -27,6 +30,8 @@ const access: Record<AdminAction['type'], Right> = {
   profile: 'people',
   record: 'clinical',
   doctor: 'catalog',
+  mark: 'catalog',
+  transfer: 'clinical',
   leave: 'catalog',
   removeLeave: 'catalog',
   category: 'catalog',
@@ -164,10 +169,19 @@ function scoped(data: Dashboard) {
   if (!has('clinical')) {
     data.records = [];
     data.conditions = [];
+    data.transfers = [];
   }
   if (!has('billing')) {
     data.payments = [];
     data.passes = [];
+  }
+  if(!has('catalog')){
+    // Calendar staff need the occupied hours, without private leave reasons or attendance totals.
+    for(const hours of [data.hours,...Object.values(data.schedules??{})]){
+      delete hours.present;
+      hours.blocks=hours.blocks.map(b=>({...b,reason:''}));
+    }
+    delete data.doctorBlocks;
   }
   if (!has('people'))
     data.patients = data.patients.map((p) => ({
@@ -181,7 +195,8 @@ function readWorkspace() {
   if (!actor(conf)) return null;
   const dir = patientDirectory();
   const c = savedClinic() ?? sampleClinic();
-  if (!savedClinic()) localStorage.setItem(clinicKey, JSON.stringify(c));
+  if (prepareSchedules(c, conf) || !savedClinic())
+    localStorage.setItem(clinicKey, JSON.stringify(c));
   if (!settings()) seed(c, dir, conf);
   return { dir, c, conf, data: snapshot(conf, c, dir) };
 }
@@ -331,33 +346,29 @@ function edit(
       log('Record added', patient.id);
       break;
     }
+    case 'transfer': {
+      if (!data.access.includes('schedule') || !data.access.includes('people'))
+        throw Error('Scheduling and patient access required.');
+      const chart = patientChart(data, cmd.handoff.patientId, true);
+      log('Care transferred', transferCare(c, dir, chart, cmd.handoff));
+      break;
+    }
+    case 'mark':
     case 'leave':
     case 'removeLeave': {
       const d = locate(doctors, cmd.doctorId);
-      const blocks =
-        d.id === clinician.id ? c.schedule.blocks : ((conf.doctorBlocks ??= {})[d.id] ??= []);
-      if (cmd.type === 'leave') {
-        const { from, through, reason } = cmd;
-        if (!from || !through || from < dayKey() || through < from || !reason.trim())
-          throw Error('Choose valid leave dates and enter a reason.');
-        if (blocks.some((b) => b.from <= through && from <= b.through))
-          throw Error('Leave or a blocked slot already overlaps those dates.');
-        const conflict = data.appointments.find(
-          (a) =>
-            a.doctorId === d.id &&
-            a.date >= from &&
-            a.date <= through &&
-            !['Completed', 'Cancelled', 'Failed'].includes(a.state),
+      const hours = d.id === clinician.id ? c.schedule : c.schedules![d.id];
+      const blocks = hours.blocks;
+      const visits = data.appointments.filter((a) => a.doctorId === d.id);
+      if (cmd.type === 'mark') {
+        markDay(hours, cmd.mark, visits);
+        log(
+          'Attendance updated',
+          d.name + ' · ' + displayDate(cmd.mark.date) + ' · ' + cmd.mark.status,
         );
-        if (conflict)
-          throw Error(
-            'Reschedule the appointment on ' +
-              displayDate(conflict.date) +
-              ' at ' +
-              displayTime(conflict.time) +
-              ' first.',
-          );
-        blocks.push({ id: uid(), from, through, reason: reason.trim() });
+      } else if (cmd.type === 'leave') {
+        const { from, through, half, reason } = cmd;
+        addBlock(hours, { from, through, half, reason }, visits);
         log('Leave added', d.name + ' · ' + displayDate(from) + ' – ' + displayDate(through));
       } else {
         const block = locate(blocks, cmd.blockId);
@@ -373,27 +384,38 @@ function edit(
       unique(doctors, d);
       if (!d.specialty.trim() || !d.languages.length || !d.bio.trim() || d.daysOff.length === 7)
         throw Error('Add a specialty, language, biography and clinic days.');
-      const future = data.appointments.filter((a) => a.doctorId === d.id && canMove(a));
+      const future = data.appointments.filter(
+        (a) => a.doctorId === d.id && !['Completed', 'Cancelled', 'Failed'].includes(a.state),
+      );
+      const schedule = d.id === clinician.id ? c.schedule : c.schedules?.[d.id];
       if (
         future.some(
           (a) =>
             d.inactive ||
-            (d.id !== clinician.id && d.daysOff.includes(new Date(a.date + 'T12:00').getDay())),
+            (!a.manual && !cmd.offers.includes(a.offerId)) ||
+            (schedule?.days.includes(new Date(a.date + 'T12:00').getDay()) &&
+              d.daysOff.includes(new Date(a.date + 'T12:00').getDay())),
         )
       )
-        throw Error('Reschedule affected appointments before changing availability.');
-      if (
-        d.inactive &&
-        offers.some(
-          (o) =>
-            !o.inactive &&
-            o.doctorIds.includes(d.id) &&
-            !o.doctorIds.some((id) => id !== d.id && !locate(doctors, id).inactive),
+        throw Error('Reschedule affected appointments before changing availability or services.');
+      if (d.inactive && data.patients.some((p) => p.ownerId === d.id))
+        throw Error('Transfer assigned patients before deactivating this doctor.');
+      const id = d.id || uid();
+      for (const o of offers) {
+        const assigned = cmd.offers.includes(o.id)
+          ? [...new Set([...o.doctorIds,id])] : o.doctorIds.filter(x=>x!==id);
+        if (
+          !o.inactive &&
+          !assigned.some((x) => (x === id ? !d.inactive : !locate(doctors, x).inactive))
         )
-      )
-        throw Error('Assign another doctor to this doctor’s services first.');
-      put(doctors, d);
+          throw Error('Assign another active doctor to ' + o.name + ' first.');
+        o.doctorIds = assigned;
+      }
+      if (d.id) put(doctors, d);
+      else doctors.push({ ...d, id });
       if (d.id === clinician.id) c.doctor = d;
+      if (schedule) schedule.days = [0, 1, 2, 3, 4, 5, 6].filter((i) => !d.daysOff.includes(i));
+      prepareSchedules(c, conf);
       log(d.id ? 'Doctor updated' : 'Doctor added', d.name);
       break;
     }
@@ -469,8 +491,13 @@ function edit(
       log('Permissions saved', cmd.role.name);
       break;
   }
-  if (['create', 'move', 'cancel', 'settle', 'refund', 'profile'].includes(cmd.type)) dir.commit();
-  if (['move', 'cancel', 'profile', 'doctor', 'leave', 'removeLeave'].includes(cmd.type))
+  if (['create', 'move', 'cancel', 'settle', 'refund', 'profile', 'transfer'].includes(cmd.type))
+    dir.commit();
+  if (
+    ['move', 'cancel', 'profile', 'doctor', 'leave', 'removeLeave', 'mark', 'transfer'].includes(
+      cmd.type,
+    )
+  )
     localStorage.setItem(clinicKey, JSON.stringify(c));
   writeSettings(conf);
 }
