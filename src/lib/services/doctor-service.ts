@@ -1,8 +1,17 @@
 import { type Clinic, type DoctorService, type Update, waitingToday } from '../doctor';
 import { dayKey, displayDate, displayTime } from '../patient';
-import { available, clinicKey, includesSlot, slotTimes, savedClinic } from './clinic-hours';
+import { transferCare } from './transfers';
+import { addBlock, markDay, prepareSchedules } from './attendance';
+import {
+  available,
+  clinician,
+  clinicKey,
+  includesSlot,
+  slotTimes,
+  savedClinic,
+} from './clinic-hours';
 import { sampleClinic, sampleConditions } from './doctor-sample';
-import { patientDirectory, portalAppointments } from './patient-service';
+import { patientDirectory } from './patient-service';
 import { initialSettings, settings, logActivity, practiceCatalog } from './practice';
 import { patientChart } from '../profiles';
 import { reportStore } from './report-store';
@@ -15,36 +24,58 @@ function role() {
   if (selected === 'patient' || selected === 'admin' || selected === 'staff') return selected;
   return !selected || selected === 'doctor' ? 'doctor' : null;
 }
-function clinic() {
+const accountKey = 'careline.doctorAccount';
+function workspace() {
   if (role() !== 'doctor') throw Error('Open the doctor demo to use this workspace.');
-  const data = savedClinic() ?? sampleClinic();
-  data.conditions ??= sampleConditions();
-  data.doctor = practiceCatalog().doctors.find((d) => d.id === data.doctor.id) ?? data.doctor;
-  const existing = data.visits;
-  data.people = data.people.filter((p) => !p.id.startsWith('CLP-'));
-  data.visits = existing.filter((v) => !v.portal);
-  const today = dayKey();
-  for (const item of portalAppointments()) {
-    if (item.pending) continue;
-    const { id, patientId, name, kind, date, time } = item;
-    if (!data.people.some((p) => p.id === patientId)) data.people.push({ id: patientId, name });
-    const prior = existing.find((v) => v.id === id && v.date === date && v.time === time);
-    data.visits.push({
-      id,
-      patientId,
-      date,
-      time,
-      kind,
-      reason: 'Booked through the patient portal.',
-      portal: true,
-      state: item.cancelled
-        ? 'Cancelled'
-        : (prior?.state ?? (date < today ? 'Completed' : 'Scheduled')),
-      note: prior?.note,
+  const saved = savedClinic();
+  const c = saved ?? sampleClinic();
+  const config = settings() ?? initialSettings();
+  const roster = config.catalog.doctors.filter((d) => !d.inactive);
+  const doctor = roster.find((d) => d.id === sessionStorage.getItem(accountKey)) ?? roster[0];
+  if (!doctor) throw Error('No active doctors.');
+  c.conditions ??= sampleConditions();
+  if (prepareSchedules(c, config) || !saved) save(c);
+  const dir = patientDirectory();
+  const practice = encounters(config, c, dir);
+  const own = practice.appointments.filter((a) => a.doctorId === doctor.id && a.state !== 'Failed');
+  const visits: Clinic['visits'] = own
+    .filter((a) => a.state !== 'Pending')
+    .map((a) => {
+      const prior = c.visits.find((v) => v.id === a.id && a.date === v.date && a.time === v.time);
+      if (a.manual) return prior!;
+      return {
+        id: a.id,
+        doctorId: doctor.id,
+        patientId: a.patientId,
+        date: a.date,
+        time: a.time,
+        kind: a.kind,
+        reason: 'Booked through the patient portal.',
+        portal: true,
+        state:
+          a.state === 'Cancelled'
+            ? 'Cancelled'
+            : (prior?.state ?? (a.date < dayKey() ? 'Completed' : 'Scheduled')),
+        note: prior?.note,
+      };
     });
-  }
+  const owned = new Set(practice.patients.filter((p) => p.ownerId === doctor.id).map((p) => p.id));
+  const visible = new Set([...owned, ...visits.map((v) => v.patientId)]);
+  const data: Clinic = {
+    doctor,
+    roster,
+    visits,
+    order: c.order,
+    schedule: doctor.id === clinician.id ? c.schedule : c.schedules![doctor.id],
+    people: practice.patients
+      .filter((p) => visible.has(p.id))
+      .map(({ id, name, age, photo, sex, ownerId }) => ({ id, name, age, photo, sex, ownerId })),
+    files: c.files.filter((f) => owned.has(f.patientId)),
+    followUps: c.followUps.filter((f) => owned.has(f.patientId)),
+    conditions: c.conditions.filter((f) => visible.has(f.patientId)),
+  };
   data.order = waitingToday(data).map((v) => v.id);
-  return data;
+  return { c, data, dir, practice, own };
 }
 function save(data: Clinic) {
   try {
@@ -54,7 +85,11 @@ function save(data: Clinic) {
   }
   return data;
 }
-function updateClinic(c: Clinic, action: Update) {
+function updateClinic(
+  c: Clinic,
+  action: Update,
+  appointments: ReturnType<typeof workspace>['own'],
+) {
   const today = dayKey();
   const id = uid();
   if (
@@ -111,8 +146,16 @@ function updateClinic(c: Clinic, action: Update) {
         )
       )
         throw Error('This patient already has a visit today. Select it in the queue.');
-      if (!action.patientId) c.people.push({ id: patientId, name: action.name.trim() });
+      if (
+        c.schedule.blocks.some(
+          (b) => !b.time && includesSlot(b, today, new Date().toTimeString().slice(0, 5)),
+        )
+      )
+        throw Error('This doctor is on leave.');
+      if (!action.patientId)
+        c.people.push({ id: patientId, name: action.name.trim(), ownerId: c.doctor.id });
       c.visits.push({
+        doctorId: c.doctor.id,
         id,
         patientId,
         date: today,
@@ -159,6 +202,7 @@ function updateClinic(c: Clinic, action: Update) {
     case 'case':
       if (!action.title.trim()) throw Error('Enter a case title.');
       c.files.unshift({
+        authorId: c.doctor.id,
         id,
         date: today,
         patientId: action.patientId,
@@ -189,49 +233,31 @@ function updateClinic(c: Clinic, action: Update) {
       task.done = !task.done;
       break;
     }
-    case 'hours':
+    case 'mark':
+      markDay(c.schedule, action.mark, appointments);
+      break;
     case 'block': {
-      const hours = c.schedule;
-      let conflict;
-      const appointments = portalAppointments().filter(
-        (b) => !b.cancelled && new Date(b.date + 'T' + b.time).getTime() > Date.now(),
+      const b = action.block;
+      if (
+        b.time &&
+        (!available(c.schedule, b.from, b.time) ||
+          new Date(b.from + 'T' + b.time).getTime() <= Date.now())
+      )
+        throw Error('Select an open future slot.');
+      addBlock(c.schedule, b, appointments);
+      break;
+    }
+    case 'hours': {
+      const { days, times } = action;
+      if (!days.length || !times.length || !times.every((t) => slotTimes.includes(t)))
+        throw Error('Choose at least one day and a time.');
+      const next = { ...c.schedule, days, times };
+      const conflict = appointments.find(
+        (a) =>
+          !['Completed', 'Cancelled'].includes(a.state) &&
+          available(c.schedule, a.date, a.time.slice(0,2)+':00') &&
+          !available(next, a.date, a.time.slice(0,2)+':00'),
       );
-      if (action.type === 'hours') {
-        const { days, times } = action;
-        if (!days.length || !times.length || !times.every((t) => slotTimes.includes(t)))
-          throw Error('Choose at least one day and a time.');
-        const next = { ...hours, days, times };
-        conflict = appointments.find(
-          (b) => available(hours, b.date, b.time) && !available(next, b.date, b.time),
-        );
-        c.schedule = next;
-      } else {
-        const b = action.block;
-        if (b.from < today || b.through < b.from || !b.reason.trim())
-          throw Error('Choose valid dates and enter a reason.');
-        if (
-          b.time &&
-          (!available(hours, b.from, b.time) ||
-            new Date(b.from + 'T' + b.time).getTime() <= Date.now())
-        )
-          throw Error('Select an open future slot.');
-        if (
-          hours.blocks.some(
-            (item) =>
-              item.from <= b.through &&
-              item.through >= b.from &&
-              (!item.time || !b.time || item.time === b.time),
-          )
-        )
-          throw Error('An existing block overlaps this request.');
-        conflict = [
-          ...appointments,
-          ...c.visits.filter(
-            (v) => !v.portal && ['Scheduled', 'Waiting', 'In consultation'].includes(v.state),
-          ),
-        ].find((v) => includesSlot(b, v.date, v.time));
-        hours.blocks.push({ ...b, id });
-      }
       if (conflict)
         throw Error(
           'An appointment on ' +
@@ -240,6 +266,7 @@ function updateClinic(c: Clinic, action: Update) {
             displayTime(conflict.time) +
             ' conflicts with this change.',
         );
+      Object.assign(c.schedule, next);
       break;
     }
     case 'unblock':
@@ -252,32 +279,60 @@ export const doctorService: DoctorService = {
   openDemo() {
     sessionStorage.setItem(roleKey, 'doctor');
   },
+  switchDoctor(id) {
+    if (role() !== 'doctor' || !practiceCatalog().doctors.some((d) => d.id === id && !d.inactive))
+      throw Error('Doctor unavailable.');
+    sessionStorage.setItem(accountKey, id);
+  },
   async load() {
-    const data = clinic();
-    return localStorage.getItem(clinicKey) ? data : save(data);
+    return workspace().data;
   },
   async patient(id) {
-    const c = clinic();
-    if (!c.people.some((p) => p.id === id)) throw Error('Patient outside this doctor’s directory.');
-    const config = settings() ?? initialSettings();
-    return patientChart(
-      { ...encounters(config, c, patientDirectory()), catalog: config.catalog },
-      id,
-      true,
-    );
+    const { data, practice } = workspace();
+    if (!data.people.some((p) => p.id === id))
+      throw Error('Patient outside this doctor’s directory.');
+    return patientChart(practice, id, true);
   },
   async reports(recordId) {
-    const c = clinic();
+    const { data } = workspace();
     const entry = settings()?.records.find((r) => r.id === recordId);
-    if (!entry?.reports?.length || !c.people.some((p) => p.id === entry.patientId))
+    if (!entry?.reports?.length || !data.people.some((p) => p.id === entry.patientId))
       throw Error('Report access denied.');
     return reportStore.read(recordId);
   },
   async change(action) {
-    const data = clinic();
-    updateClinic(data, action);
-    save(data);
-    const label: Record<Update['type'], string> = {
+    const { data, c, dir, practice, own } = workspace();
+    if (action.type === 'transfer') {
+      if (action.handoff.from !== data.doctor.id)
+        throw Error('Only the assigned doctor can transfer care.');
+      const detail = transferCare(
+        c,
+        dir,
+        patientChart(practice, action.handoff.patientId, true),
+        action.handoff,
+      );
+      dir.commit();
+      save(c);
+      logActivity(data.doctor.name, 'Care transferred', detail);
+      return workspace().data;
+    }
+    const known = new Set(data.people.map((p) => p.id));
+    const waiting = new Set(data.order);
+    updateClinic(data, action, own);
+    // Existing chart entries are shared objects. Merge additions and only replace this doctor's queue.
+    function merge<T extends { id: string }>(all: T[], edited: T[]) {
+      const ids = new Set(edited.map((v) => v.id));
+      return [...edited, ...all.filter((v) => !ids.has(v.id))];
+    }
+    c.order = [...c.order.filter((id) => !waiting.has(id)), ...data.order];
+    c.visits = merge(c.visits, data.visits);
+    c.people.push(...data.people.filter((p) => !known.has(p.id)));
+    c.files = merge(c.files, data.files);
+    c.followUps = merge(c.followUps, data.followUps);
+    c.conditions = merge(c.conditions ?? [], data.conditions ?? []);
+    save(c);
+    const label: Record<Exclude<Update['type'], 'transfer'>, string> = {
+      mark: 'Attendance updated',
       condition: 'Condition recorded',
       conditionStatus: 'Condition status changed',
       order: 'Queue reordered',

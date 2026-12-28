@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 
 :root {
+  --heat-min: 672px;
+  --heat-radius: 4px;
   --report-height: 60vh;
   --mint-light: #e1f3f0;
   --mint-deep: #b7e1dd;
@@ -79,6 +81,53 @@
   --radius-full: var(--shape-full);
   --shadow-card: var(--elevation-card);
   --shadow-overlay: var(--elevation-overlay);
+}
+.attendance-map,
+.attendance-days {
+  display: grid;
+  grid-template-rows: calc(4 * var(--spacing)) repeat(7, 1fr);
+  gap: var(--spacing);
+  padding: var(--spacing);
+}
+.attendance-map {
+  position: relative;
+  min-width: var(--heat-min);
+}
+.attendance-map > span {
+  white-space: nowrap;
+}
+.attendance-days {
+  padding-top: calc(6 * var(--spacing));
+  grid-template-rows: repeat(7, 1fr);
+  align-items: center;
+  font-size: var(--text-xs);
+  color: var(--gray-500);
+  line-height: 1;
+}
+.attendance-cell {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: var(--heat-radius);
+  background: var(--gray-200);
+}
+.attendance-cell[data-status="off"] { background: var(--gray-100); }
+.attendance-cell[data-status="present"] { background: var(--primary-hover); }
+.attendance-cell[data-status="full"] {
+  background: linear-gradient(var(--white),var(--white)) center / 56% 12% no-repeat var(--warning);
+}
+.attendance-cell[data-status="am"] {
+  background: linear-gradient(135deg, var(--warning) 45%, var(--white) 45% 55%, var(--primary-hover) 55%);
+}
+.attendance-cell[data-status="pm"] {
+  background: linear-gradient(135deg, var(--primary-hover) 45%, var(--white) 45% 55%, var(--warning) 55%);
+}
+button.attendance-cell {
+  width: 100%;
+  min-width: 0;
+}
+button.attendance-cell:is(:hover,[aria-pressed="true"]) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 * {
   box-sizing: border-box;

@@ -18,12 +18,13 @@ import { Message } from '../patient/shared';
 import { useAction } from '../patient/context';
 import { Badge, Button, EmptyState, TextField } from '../ui';
 import { BookingLine, Identity, Panel, Sections } from './shared';
+import { CareOwner, type TransferAction } from './transfer';
 
 type Care = {
   change: (update: Update) => Promise<void>;
   reason: (id: string) => string | undefined;
   reports: (id: string) => Promise<File[]>;
-  section: (name: 'Cases' | 'Follow-ups') => ReactNode;
+  section?: (name: 'Cases' | 'Follow-ups') => ReactNode;
 };
 
 function Conditions({ chart, care }: { chart: PatientChart; care?: Care }) {
@@ -138,7 +139,9 @@ export function PatientProfile({
   action,
   care,
   initialTab = 'Overview',
+  transfer,
 }: {
+  transfer?: TransferAction;
   chart: PatientChart;
   initialTab?: 'Overview' | 'Visits' | 'Bookings';
   action: (a: Appointment) => (() => void) | undefined;
@@ -162,7 +165,7 @@ export function PatientProfile({
     'Visits',
     'Bookings',
     ...(clinical ? ['Reports', 'Conditions'] : []),
-    ...(care ? ['Cases', 'Follow-ups'] : []),
+    ...(care?.section ? ['Cases', 'Follow-ups'] : []),
   ];
   function row(a: Appointment) {
     return (
@@ -207,6 +210,7 @@ export function PatientProfile({
           </div>
         )}
       </Identity>
+      <CareOwner chart={chart} transfer={transfer} />
       <Sections active={tab} names={sections} select={select} />
       {tab === 'Overview' && (
         <div className="grid gap-4 md:grid-cols-2">
@@ -276,7 +280,7 @@ export function PatientProfile({
       )}
       {clinical && tab === 'Reports' && <Reports chart={chart} care={care} />}
       {clinical && tab === 'Conditions' && <Conditions chart={chart} care={care} />}
-      {care && (tab === 'Cases' || tab === 'Follow-ups') && care.section(tab)}
+      {care?.section && (tab === 'Cases' || tab === 'Follow-ups') && care.section(tab)}
     </div>
   );
 }

@@ -26,7 +26,9 @@ import {
 import { dayKey, offset, displayTime, displayDate, money } from '@/lib/patient';
 import { canMove, collision, sameSlot, type Target, type Appointment } from '@/lib/admin';
 import { Button } from '../ui';
-import { slotTimes } from '@/lib/services/clinic-hours';
+import { slotTimes, includesSlot, scheduleFor } from '@/lib/services/clinic-hours';
+import { MarkAttendance, attendanceDay } from '../profiles/attendance';
+import { leaveName } from '@/lib/services/attendance';
 import { Portrait } from '../patient/shared';
 import { useAdmin } from './common';
 import { AppointmentDialog, Grip, moveText, moveTo, reverse, type Popup } from './appointment';
@@ -230,6 +232,12 @@ function Cell({
   const first = items.find(canMove) ?? items[0];
   const [expanded, expand] = useState(false);
   const invalid = isOver && active && collision(data, active, destination(active, target));
+  const leave =
+    target.doctorId &&
+    target.time &&
+    scheduleFor(doctor(target.doctorId), data.hours, data.doctorBlocks, data.schedules).blocks.find(
+      (b) => !b.time && includesSlot(b, target.date, target.time!),
+    );
   const closed =
     target.date < dayKey() ||
     target.date > offset(90) ||
@@ -272,6 +280,10 @@ function Cell({
             </button>
           )}
         </>
+      ) : leave ? (
+        <span className="grid flex-1 place-items-center rounded-md bg-warning-soft text-xs font-medium text-warning">
+          {leaveName(leave)}
+        </span>
       ) : (
         can('schedule') &&
         !closed && (
@@ -306,6 +318,8 @@ export function Planner({
   const { data, patient, can, notify, send } = useAdmin();
   const [view, setView] = useState<Mode>('Week');
   const [day, setDay] = useState(dayKey());
+  const [mark, choose] = useState('');
+  const marking = data.catalog.doctors.find((d) => d.id === mark);
   const [filter, setFilter] = useState('');
   const [status, setStatus] = useState(initialStatus);
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -371,7 +385,11 @@ export function Planner({
       New appointment
     </Button>
   );
-  const hours = slotTimes.filter((t) => t !== '12:00' || data.hours.times.includes(t));
+  const hours = slotTimes.filter((t) =>
+    docs.some((d) =>
+      scheduleFor(d, data.hours, data.doctorBlocks, data.schedules).times.includes(t),
+    ),
+  );
   const occupied = all
     .filter((a) => (single ? a.date === day : days.includes(a.date)))
     .map((a) => a.time.slice(0, 2) + ':00');
@@ -479,12 +497,35 @@ export function Planner({
               </div>
             )}
             {single
-              ? docs.map((d) => (
-                  <div key={d.id} className="planner-head">
-                    <Portrait person={d} className="size-8" />
-                    {d.name}
-                  </div>
-                ))
+              ? docs.map((d) =>
+                  can('catalog') ? (
+                    <button
+                      key={d.id}
+                      className="planner-head hover:bg-gray-50"
+                      onClick={() => choose(d.id)}
+                      aria-label={'Mark attendance for ' + d.name + ' on ' + displayDate(day)}
+                    >
+                      <Portrait person={d} className="size-8" />
+                      <span className="text-left">
+                        {d.name}
+                        <span className="block text-xs text-focus">
+                          {
+                            attendanceDay(
+                              scheduleFor(d, data.hours, data.doctorBlocks, data.schedules),
+                              day,
+                            ).label
+                          }{' '}
+                          · Mark
+                        </span>
+                      </span>
+                    </button>
+                  ) : (
+                    <div key={d.id} className="planner-head">
+                      <Portrait person={d} className="size-8" />
+                      {d.name}
+                    </div>
+                  ),
+                )
               : days.slice(0, 7).map((d) => (
                   <button
                     key={d}
@@ -559,6 +600,17 @@ export function Planner({
         </p>
       )}
       {popup && <AppointmentDialog popup={popup} set={setPopup} />}
+      {marking && (
+        <MarkAttendance
+          name={marking.name}
+          initial={day}
+          schedule={scheduleFor(marking, data.hours, data.doctorBlocks, data.schedules)}
+          close={() => choose('')}
+          save={(value) =>
+            send({ type: 'mark', doctorId: marking.id, mark: value }, 'Attendance updated')
+          }
+        />
+      )}
     </>
   );
 }

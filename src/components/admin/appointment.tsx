@@ -110,7 +110,9 @@ function EditAppointment({
   const eligible = data.catalog.doctors.filter(
     (d) =>
       !d.inactive &&
-      (current?.manual ? d.id === 'rao' : !offerId || offer(offerId)?.doctorIds.includes(d.id)),
+      (current?.manual
+        ? d.id === current.doctorId
+        : !offerId || offer(offerId)?.doctorIds.includes(d.id)),
   );
   const to = { doctorId, date, time };
   const changed = !current || !sameSlot(current, to);

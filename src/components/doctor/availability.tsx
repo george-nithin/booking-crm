@@ -8,7 +8,9 @@ import { Modal } from '../feedback';
 import { useAction } from '../patient/context';
 import { Message, PageTitle } from '../patient/shared';
 import { useDesk } from './context';
-import type { Block } from '@/lib/doctor';
+import type { Block, Mark } from '@/lib/doctor';
+import { Attendance, LeaveChoices } from '../profiles/attendance';
+import { leaveName } from '@/lib/services/attendance';
 
 function Choices<T extends string | number>({
   title,
@@ -120,12 +122,14 @@ export function TimeOffForm({
 }) {
   const { busy, run, error } = useAction();
   const [from, setFrom] = useState(dayKey());
+  const [duration, select] = useState<Mark['status']>('full');
   const options = optionsFor?.(from) ?? [];
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     void run(() =>
       save({
+        half: leave && (duration === 'am' || duration === 'pm') ? duration : undefined,
         from,
         through: leave ? String(form.get('through')) : from,
         time: leave ? undefined : String(form.get('time')),
@@ -135,6 +139,7 @@ export function TimeOffForm({
   }
   return (
     <form className="space-y-4" onSubmit={submit}>
+      {leave && <LeaveChoices value={duration} select={select} />}
       <TextField
         id="from"
         type="date"
@@ -201,37 +206,49 @@ export function Availability() {
           </Button>
         </div>
       </PageTitle>
+      <div className="panel mb-5">
+        <Attendance
+          schedule={data.schedule}
+          name={data.doctor.name}
+          save={async (mark) => {
+            await change({ type: 'mark', mark });
+            notify({ text: 'Attendance updated.' });
+          }}
+        />
+      </div>
       <div className="workbench">
         <Hours key={JSON.stringify([data.schedule.days, data.schedule.times])} />
         <section className="panel space-y-5">
           <h2 className="title">Leave & blocked slots</h2>
           <Message error={error} />
-          {blocks.length ? (
+          {blocks.some((b) => b.through >= dayKey()) ? (
             <div>
-              {blocks.map((b) => (
-                <div key={b.id} className="row flex-wrap justify-between">
-                  <div>
-                    <p className="font-medium">{b.reason}</p>
-                    <p className="muted">
-                      {displayDate(b.from)}
-                      {b.through !== b.from ? ' – ' + displayDate(b.through) : ''} ·{' '}
-                      {b.time ? displayTime(b.time) : 'Leave'}
-                    </p>
+              {blocks
+                .filter((b) => b.through >= dayKey())
+                .map((b) => (
+                  <div key={b.id} className="row flex-wrap justify-between">
+                    <div>
+                      <p className="font-medium">{b.reason}</p>
+                      <p className="muted">
+                        {displayDate(b.from)}
+                        {b.through !== b.from ? ' – ' + displayDate(b.through) : ''} ·{' '}
+                        {b.time ? displayTime(b.time) : leaveName(b)}
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await change({ type: 'unblock', id: b.id });
+                          notify({ text: 'Block removed.' });
+                        })
+                      }
+                    >
+                      Remove
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await change({ type: 'unblock', id: b.id });
-                        notify({ text: 'Block removed.' });
-                      })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ))}
+                ))}
             </div>
           ) : (
             <EmptyState
