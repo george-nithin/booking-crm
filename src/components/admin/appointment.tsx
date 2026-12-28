@@ -13,7 +13,7 @@ import {
 } from '@/lib/admin';
 import { dayKey, displayDate, displayTime, money, offset } from '@/lib/patient';
 import { slotTimes } from '@/lib/services/clinic-hours';
-import { Button, SelectField, TextField, Badge } from '../ui';
+import { Button, SelectField, TextField } from '../ui';
 import { Face, StateBadge } from '../doctor/context';
 import { Message, Summary } from '../patient/shared';
 import { Modal } from '../feedback';
@@ -161,11 +161,7 @@ function EditAppointment({
             <div className="flex-1">
               <Line title={patient(patientId).name} detail={current.kind} />
             </div>
-            {current.state === 'Pending' || current.state === 'Failed' ? (
-              <Badge status={current.state === 'Pending' ? 'pending' : 'failed'} />
-            ) : (
-              <StateBadge state={current.state} />
-            )}
+            <StateBadge state={current.state} />
           </div>
           <Summary
             items={[

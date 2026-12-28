@@ -1,9 +1,12 @@
 import { type Clinic, type DoctorService, type Update, waitingToday } from '../doctor';
 import { dayKey, displayDate, displayTime } from '../patient';
 import { available, clinicKey, includesSlot, slotTimes, savedClinic } from './clinic-hours';
-import { sampleClinic } from './doctor-sample';
-import { portalAppointments } from './patient-service';
-import { logActivity, practiceCatalog } from './practice';
+import { sampleClinic, sampleConditions } from './doctor-sample';
+import { patientDirectory, portalAppointments } from './patient-service';
+import { initialSettings, settings, logActivity, practiceCatalog } from './practice';
+import { patientChart } from '../profiles';
+import { reportStore } from './report-store';
+import { encounters } from './encounters';
 
 const uid = () => crypto.randomUUID();
 const roleKey = 'careline.role';
@@ -15,6 +18,7 @@ function role() {
 function clinic() {
   if (role() !== 'doctor') throw Error('Open the doctor demo to use this workspace.');
   const data = savedClinic() ?? sampleClinic();
+  data.conditions ??= sampleConditions();
   data.doctor = practiceCatalog().doctors.find((d) => d.id === data.doctor.id) ?? data.doctor;
   const existing = data.visits;
   data.people = data.people.filter((p) => !p.id.startsWith('CLP-'));
@@ -39,11 +43,6 @@ function clinic() {
       note: prior?.note,
     });
   }
-  for (const v of data.visits) {
-    if (v.date < today && ['Waiting', 'Scheduled'].includes(v.state)) {
-      v.state = v.portal ? 'Completed' : 'Cancelled';
-    }
-  }
   data.order = waitingToday(data).map((v) => v.id);
   return data;
 }
@@ -58,9 +57,36 @@ function save(data: Clinic) {
 function updateClinic(c: Clinic, action: Update) {
   const today = dayKey();
   const id = uid();
-  if ('patientId' in action && action.patientId && !c.people.some((p) => p.id === action.patientId))
+  if (
+    'patientId' in action &&
+    (action.type !== 'walk' || action.patientId) &&
+    !c.people.some((p) => p.id === action.patientId)
+  )
     throw Error('Select a patient.');
   switch (action.type) {
+    case 'condition': {
+      const name = action.name.trim();
+      const conditions = (c.conditions ??= []);
+      if (!name || name.length > 100)
+        throw Error('Enter a condition name of up to 100 characters.');
+      if (
+        conditions.some(
+          (item) =>
+            item.patientId === action.patientId && item.name.toLowerCase() === name.toLowerCase(),
+        )
+      )
+        throw Error('This condition is already on file.');
+      conditions.unshift({ id, patientId: action.patientId, name, recorded: today });
+      break;
+    }
+    case 'conditionStatus': {
+      const condition = c.conditions?.find(
+        (item) => item.id === action.id && item.patientId === action.patientId,
+      );
+      if (!condition) throw Error('The condition was not found.');
+      condition.resolved = action.resolved ? today : undefined;
+      break;
+    }
     case 'order': {
       const ids = action.order;
       if (
@@ -230,11 +256,30 @@ export const doctorService: DoctorService = {
     const data = clinic();
     return localStorage.getItem(clinicKey) ? data : save(data);
   },
+  async patient(id) {
+    const c = clinic();
+    if (!c.people.some((p) => p.id === id)) throw Error('Patient outside this doctor’s directory.');
+    const config = settings() ?? initialSettings();
+    return patientChart(
+      { ...encounters(config, c, patientDirectory()), catalog: config.catalog },
+      id,
+      true,
+    );
+  },
+  async reports(recordId) {
+    const c = clinic();
+    const entry = settings()?.records.find((r) => r.id === recordId);
+    if (!entry?.reports?.length || !c.people.some((p) => p.id === entry.patientId))
+      throw Error('Report access denied.');
+    return reportStore.read(recordId);
+  },
   async change(action) {
     const data = clinic();
     updateClinic(data, action);
     save(data);
     const label: Record<Update['type'], string> = {
+      condition: 'Condition recorded',
+      conditionStatus: 'Condition status changed',
       order: 'Queue reordered',
       walk: 'Walk-in added',
       arrive: 'Patient checked in',

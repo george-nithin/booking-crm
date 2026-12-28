@@ -1,7 +1,6 @@
 import {
   type AdminAction,
   type AdminService,
-  type Appointment,
   type Dashboard,
   type Right,
   type Settings,
@@ -9,8 +8,9 @@ import {
   collision,
   sameSlot,
 } from '../admin';
-import { dayKey, offset, displayDate, displayTime, consumed, status } from '../patient';
-import { type Clinic, sequence } from '../doctor';
+import { dayKey, offset, displayDate, displayTime } from '../patient';
+import type { Clinic } from '../doctor';
+import { encounters } from './encounters';
 import { clinician, clinicKey, savedClinic } from './clinic-hours';
 import { sampleClinic } from './doctor-sample';
 import { initialSettings, settings, writeSettings } from './practice';
@@ -27,6 +27,8 @@ const access: Record<AdminAction['type'], Right> = {
   profile: 'people',
   record: 'clinical',
   doctor: 'catalog',
+  leave: 'catalog',
+  removeLeave: 'catalog',
   category: 'catalog',
   offer: 'catalog',
   policy: 'settings',
@@ -139,88 +141,12 @@ function snapshot(config: Settings, c: Clinic, dir: Directory): Dashboard {
   const me = actor(config);
   if (!me) throw Error('Select an active staff account.');
   const grants = config.roles.find((r) => r.id === me.roleId)?.rights ?? [];
-  const patients = dir.entries.map(({ id, data }) => {
-    const source = c.people.find((p) => p.id === id);
-    return { ...source, id, profile: data.profile, name: data.profile.name };
-  });
-  for (const p of c.people)
-    if (!p.id.startsWith('CLP-') && !patients.some((person) => person.id === p.id))
-      patients.push({ ...p, profile: { name: p.name, email: '', phone: '', dob: '' } });
-  const payments = dir.entries.flatMap(({ id, data }) =>
-    data.bookings.map((b) => ({ ...b, patientId: id })),
-  );
-  const passes = dir.entries.flatMap(({ id, data }) =>
-    data.passes.map((p) => ({ ...p, patientId: id, used: consumed(p, data) })),
-  );
-  const appointments: Appointment[] = payments.map((b) => {
-    const current = status(b);
-    const state =
-      b.visitStage ??
-      (
-        {
-          confirmed: 'Scheduled',
-          completed: 'Completed',
-          pending: 'Pending',
-          failed: 'Failed',
-          cancelled: 'Cancelled',
-        } as const
-      )[current];
-    return {
-      id: b.id,
-      doctorId: b.doctorId,
-      patientId: b.patientId,
-      offerId: b.offerId,
-      date: b.date,
-      time: b.time,
-      state,
-      kind: config.catalog.offers.find((o) => o.id === b.offerId)!.name,
-      expires: passes.find((p) => p.id === (b.creditId || b.id))?.expires,
-    };
-  });
-  const records = config.records.slice();
-  for (const visit of c.visits) {
-    if (!visit.portal)
-      appointments.push({
-        id: visit.id,
-        doctorId: c.doctor.id,
-        patientId: visit.patientId,
-        offerId: '',
-        date: visit.date,
-        time: visit.time,
-        state: visit.state,
-        kind: visit.kind,
-        manual: true,
-      });
-    if (visit.note)
-      records.push({
-        id: visit.id,
-        date: visit.date,
-        patientId: visit.patientId,
-        title: visit.kind,
-        body: visit.note,
-        author: c.doctor.name,
-      });
-  }
-  for (const file of c.files)
-    records.push({
-      id: file.id,
-      date: file.date,
-      patientId: file.patientId,
-      title: file.title,
-      body: file.closed ? 'Closed case' : 'Open case',
-      author: c.doctor.name,
-    });
-  appointments.sort(sequence);
   return {
     ...config,
+    ...encounters(config, c, dir),
     access: grants,
     me,
-    patients,
-    appointments,
-    payments,
-    passes,
     hours: c.schedule,
-    records: records.sort((a, b) => b.date.localeCompare(a.date)),
   };
 }
 function scoped(data: Dashboard) {
@@ -235,7 +161,10 @@ function scoped(data: Dashboard) {
         ['Appointment booked', 'Appointment moved', 'Appointment cancelled'].includes(l.action),
     );
   }
-  if (!has('clinical')) data.records = [];
+  if (!has('clinical')) {
+    data.records = [];
+    data.conditions = [];
+  }
   if (!has('billing')) {
     data.payments = [];
     data.passes = [];
@@ -402,6 +331,43 @@ function edit(
       log('Record added', patient.id);
       break;
     }
+    case 'leave':
+    case 'removeLeave': {
+      const d = locate(doctors, cmd.doctorId);
+      const blocks =
+        d.id === clinician.id ? c.schedule.blocks : ((conf.doctorBlocks ??= {})[d.id] ??= []);
+      if (cmd.type === 'leave') {
+        const { from, through, reason } = cmd;
+        if (!from || !through || from < dayKey() || through < from || !reason.trim())
+          throw Error('Choose valid leave dates and enter a reason.');
+        if (blocks.some((b) => b.from <= through && from <= b.through))
+          throw Error('Leave or a blocked slot already overlaps those dates.');
+        const conflict = data.appointments.find(
+          (a) =>
+            a.doctorId === d.id &&
+            a.date >= from &&
+            a.date <= through &&
+            !['Completed', 'Cancelled', 'Failed'].includes(a.state),
+        );
+        if (conflict)
+          throw Error(
+            'Reschedule the appointment on ' +
+              displayDate(conflict.date) +
+              ' at ' +
+              displayTime(conflict.time) +
+              ' first.',
+          );
+        blocks.push({ id: uid(), from, through, reason: reason.trim() });
+        log('Leave added', d.name + ' · ' + displayDate(from) + ' – ' + displayDate(through));
+      } else {
+        const block = locate(blocks, cmd.blockId);
+        if (block.time || block.through < dayKey())
+          throw Error('Only current or upcoming leave can be removed.');
+        blocks.splice(blocks.indexOf(block), 1);
+        log('Leave removed', d.name + ' · ' + displayDate(block.from));
+      }
+      break;
+    }
     case 'doctor': {
       const d = cmd.doctor;
       unique(doctors, d);
@@ -504,7 +470,7 @@ function edit(
       break;
   }
   if (['create', 'move', 'cancel', 'settle', 'refund', 'profile'].includes(cmd.type)) dir.commit();
-  if (['move', 'cancel', 'profile', 'doctor'].includes(cmd.type))
+  if (['move', 'cancel', 'profile', 'doctor', 'leave', 'removeLeave'].includes(cmd.type))
     localStorage.setItem(clinicKey, JSON.stringify(c));
   writeSettings(conf);
 }

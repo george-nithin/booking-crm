@@ -1,7 +1,7 @@
 import type { Booking, Catalog, Doctor, Offer, Profile, PackagePass } from './patient';
-import type { Person, Schedule, VisitState } from './doctor';
+import type { Block, Condition, Person, Schedule, VisitState } from './doctor';
 import { dayKey, offset } from './patient';
-import { slotTimes, available } from './services/clinic-hours';
+import { slotTimes, available, scheduleFor } from './services/clinic-hours';
 import type { Report } from './reports';
 
 export const rights = {
@@ -35,6 +35,7 @@ export type Entry = {
   author: string;
 };
 export type Settings = {
+  doctorBlocks?: Record<string, Block[]>;
   catalog: Catalog;
   categories: Category[];
   policy: Policy;
@@ -58,6 +59,7 @@ export interface Appointment extends Pick<
 }
 export type Transaction = Booking & { patientId: string };
 export interface Dashboard extends Settings {
+  conditions: Condition[];
   me: Member;
   access: Right[];
   patients: Client[];
@@ -75,6 +77,8 @@ export type AdminAction =
   | { type: 'profile'; id: string; profile: Profile }
   | { type: 'record'; patientId: string; title: string; body: string; files: File[] }
   | { type: 'doctor'; doctor: Doctor }
+  | { type: 'leave'; doctorId: string; from: string; through: string; reason: string }
+  | { type: 'removeLeave'; doctorId: string; blockId: string }
   | { type: 'category'; category: Category }
   | { type: 'offer'; offer: Offer }
   | { type: 'policy'; policy: Policy }
@@ -121,13 +125,10 @@ export function collision(
   if (date > offset(90) || date < dayKey()) return 'Choose a date within 90 days.';
   if (appointment.expires && date > appointment.expires)
     return 'This package expires before that date.';
-  const day = new Date(date + 'T12:00').getDay();
   const slot = appointment.manual ? time.slice(0, 2) + ':00' : time;
   if (
     !slotTimes.includes(slot) ||
-    (doctorId === 'rao'
-      ? !available(data.hours, date, slot)
-      : doctor.daysOff.includes(day) || slot === '12:00')
+    !available(scheduleFor(doctor, data.hours, data.doctorBlocks), date, slot)
   )
     return 'This doctor is unavailable then.';
   const conflict = data.appointments.find(

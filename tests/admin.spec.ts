@@ -270,6 +270,125 @@ test('patient photo search and multiple report attachments persist across a relo
   const file = await downloaded;
   expect(file.suggestedFilename()).toBe('report.pdf');
   expect(await readFile(await file.path())).toEqual(pdf);
+  await p.goto('/admin/patients');
+  await p.getByText('Meera Nair', { exact: true }).click();
+  await expect(form).toContainText('Lab results');
+  await button(p, 'Reports').click();
+  await expect(form.getByRole('link', { name: 'Download report.pdf' })).toBeVisible();
+  await p.goto('/doctor/patients');
+  await button(p, /Meera Nair/).click();
+  await button(p, 'Reports').click();
+  await button(p, 'Preview scan.png').click();
+  await expect(form.getByRole('img', { name: 'scan.png' })).toBeVisible();
+  await button(p, 'Conditions').click();
+  await p.getByLabel('Medical condition').fill('Example condition');
+  await button(p, 'Add condition').click();
+  await expect(form).toContainText('Example condition');
+  await button(p, 'Mark resolved').click();
+  await expect(button(p, 'Reopen')).toBeVisible();
+  await p.goto('/admin/patients');
+  await p.getByText('Meera Nair', { exact: true }).click();
+  await button(p, 'Conditions').click();
+  await expect(form).toContainText('Example condition');
+  await expect(form).toContainText('Resolved');
+  await expect(button(p, 'Add condition')).toHaveCount(0);
+});
+
+test('patient profiles open from a row or keyboard and keep clinical details private', async ({
+  page: p,
+}) => {
+  await p.goto('/admin/patients');
+  const row = p.getByRole('row').filter({ hasText: 'Maya Sharma' });
+  const profile = p.getByRole('dialog', { name: 'Patient profile' });
+  await row.getByText('maya@example.test').click();
+  await expect(profile).toContainText('Seasonal allergies');
+  await button(p, 'Visits').click();
+  await expect(profile).toContainText('Visit history');
+  await expect(profile).toContainText('Completed');
+  await button(p, 'Bookings').click();
+  await expect(profile).toContainText('Dr. Ananya Rao');
+  await expect(profile).toContainText('Cancelled bookings');
+  await p.keyboard.press('Escape');
+  await row.getByRole('button', { name: /2 Feb 2027/ }).click();
+  await expect(button(p, 'Bookings')).toHaveAttribute('aria-pressed', 'true');
+  await profile
+    .getByRole('button', { name: /Dr. Ananya Rao/ })
+    .first()
+    .click();
+  await expect(p.getByRole('dialog', { name: 'Appointment details' })).toBeVisible();
+  await p.keyboard.press('Escape');
+  await expect(profile).toBeVisible();
+  await p.keyboard.press('Escape');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(profile).toHaveCount(0);
+  await expect(p.getByRole('dialog', { name: 'Edit patient' })).toBeVisible();
+  await p.keyboard.press('Escape');
+  await button(p, /account menu/).click();
+  await button(p, /Jay Varma/).click();
+  await expect(button(p, /Jay Varma account menu/)).toBeVisible();
+  await p.goto('/admin/patients');
+  await p.setViewportSize({ width: 320, height: 720 });
+  await row.getByRole('button', { name: 'View' }).press('Enter');
+  await expect(profile).toBeVisible();
+  await expect(profile).not.toContainText('Seasonal allergies');
+  await expect(button(p, 'Conditions')).toHaveCount(0);
+  await expect(button(p, 'Reports')).toHaveCount(0);
+  expect(await profile.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+test('doctor profile totals and leave match calendar availability', async ({ page: p }) => {
+  await p.goto('/admin/doctors');
+  await p.getByText('Dr. Ananya Rao', { exact: true }).click();
+  const profile = p.getByRole('dialog', { name: 'Doctor profile' });
+  const totals = await profile.locator('dd').allTextContents();
+  expect(totals).toHaveLength(4);
+  expect(Number(totals[0])).toEqual(totals.slice(1).reduce((n, t) => n + Number(t), 0));
+  await button(p, 'Bookings').click();
+  await expect(profile).toContainText('Maya Sharma');
+  await button(p, 'Leave & availability').click();
+  await button(p, 'Add leave').click();
+  await p.getByLabel('First day').fill('2027-02-02');
+  await p.getByLabel('Reason').fill('Annual leave');
+  await button(p, 'Save leave').click();
+  await expect(p.getByText(/Reschedule the appointment/)).toBeVisible();
+  await p.getByLabel('First day').fill('2027-02-04');
+  await button(p, 'Save leave').click();
+  await expect(profile).toContainText('Annual leave');
+  await p.goto('/doctor/availability');
+  await expect(p.getByText('Annual leave')).toBeVisible();
+  await p.goto('/patient/book?offer=cardiology&doctor=rao');
+  await button(p, /Thursday, 4 February/).click();
+  await expect(p.getByText('Alternative slots')).toBeVisible();
+  await p.goto('/admin/doctors');
+  await p
+    .getByRole('row')
+    .filter({ hasText: 'Dr. Ananya Rao' })
+    .getByRole('button', { name: 'View' })
+    .press('Enter');
+  await button(p, 'View leave').click();
+  await button(p, 'Remove').click();
+  await button(p, 'Confirm removal').click();
+  await expect(profile).not.toContainText('Annual leave');
+});
+
+test('multi-day leave persists for doctors outside the demo workspace', async ({ page: p }) => {
+  await p.goto('/admin/doctors');
+  const doctor = p.getByText('Dr. Arjun Menon', { exact: true });
+  await doctor.click();
+  await button(p, 'View leave').click();
+  await button(p, 'Add leave').click();
+  await p.getByLabel('First day').fill('2027-02-16');
+  await p.getByLabel('Last day').fill('2027-02-17');
+  await p.getByLabel('Reason').fill('Conference');
+  await button(p, 'Save leave').click();
+  await expect(p.getByText('Leave · Conference')).toBeVisible();
+  await p.reload();
+  await doctor.click();
+  await expect(p.getByRole('dialog')).toContainText('16 Feb 2027 – 17 Feb 2027');
+  await p.goto('/patient/book?offer=ortho&doctor=menon');
+  for (const date of [/Tuesday, 16 February/, /Wednesday, 17 February/]) {
+    await button(p, date).click();
+    await expect(p.getByText('Alternative slots')).toBeVisible();
+  }
 });
 
 test('record picker and attachments validate incomplete or invalid input on mobile', async ({

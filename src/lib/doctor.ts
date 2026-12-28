@@ -1,4 +1,5 @@
 import { dayKey, type Doctor, type Role } from './patient';
+import type { PatientChart } from './profiles';
 
 export type VisitState = 'Waiting' | 'Scheduled' | 'In consultation' | 'Completed' | 'Cancelled';
 export interface Person {
@@ -45,7 +46,15 @@ export interface Schedule {
   times: string[];
   blocks: Block[];
 }
+export interface Condition {
+  id: string;
+  patientId: string;
+  name: string;
+  recorded?: string;
+  resolved?: string;
+}
 export interface Clinic {
+  conditions?: Condition[];
   doctor: Doctor;
   people: Person[];
   visits: Visit[];
@@ -55,6 +64,8 @@ export interface Clinic {
   schedule: Schedule;
 }
 export type Update =
+  | { type: 'condition'; patientId: string; name: string }
+  | { type: 'conditionStatus'; patientId: string; id: string; resolved: boolean }
   | { type: 'order'; order: string[] }
   | { type: 'walk'; patientId: string; name: string; reason: string }
   | { type: 'start' | 'arrive' | 'return'; id: string }
@@ -68,6 +79,8 @@ export interface DoctorService {
   role(): Role | null;
   openDemo(): void;
   load(): Promise<Clinic>;
+  patient(id: string): Promise<PatientChart>;
+  reports(recordId: string): Promise<File[]>;
   change(update: Update): Promise<Clinic>;
 }
 export function waitingToday(data: Clinic) {

@@ -8,6 +8,7 @@ import { Modal } from '../feedback';
 import { useAction } from '../patient/context';
 import { Message, PageTitle } from '../patient/shared';
 import { useDesk } from './context';
+import type { Block } from '@/lib/doctor';
 
 function Choices<T extends string | number>({
   title,
@@ -89,30 +90,48 @@ function Hours() {
 
 function BlockForm({ leave, close }: { leave: boolean; close: () => void }) {
   const { data, change, notify } = useDesk();
+  return (
+    <TimeOffForm
+      leave={leave}
+      optionsFor={(from) =>
+        slotTimes.filter(
+          (time) =>
+            available(data.schedule, from, time) &&
+            new Date(from + 'T' + time).getTime() > Date.now() &&
+            !data.visits.some((v) => v.date === from && v.time === time && v.state !== 'Cancelled'),
+        )
+      }
+      save={async (block) => {
+        await change({ type: 'block', block });
+        notify({ text: leave ? 'Leave added to the calendar.' : 'Time slot blocked.' });
+        close();
+      }}
+    />
+  );
+}
+export function TimeOffForm({
+  leave,
+  optionsFor,
+  save,
+}: {
+  leave: boolean;
+  optionsFor?: (date: string) => string[];
+  save: (block: Omit<Block, 'id'>) => Promise<void>;
+}) {
   const { busy, run, error } = useAction();
   const [from, setFrom] = useState(dayKey());
-  const options = slotTimes.filter(
-    (time) =>
-      available(data.schedule, from, time) &&
-      new Date(from + 'T' + time).getTime() > Date.now() &&
-      !data.visits.some((v) => v.date === from && v.time === time && v.state !== 'Cancelled'),
-  );
+  const options = optionsFor?.(from) ?? [];
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    void run(async () => {
-      await change({
-        type: 'block',
-        block: {
-          from,
-          through: leave ? String(form.get('through')) : from,
-          time: leave ? undefined : String(form.get('time')),
-          reason: String(form.get('reason')).trim(),
-        },
-      });
-      notify({ text: leave ? 'Leave added to the calendar.' : 'Time slot blocked.' });
-      close();
-    });
+    void run(() =>
+      save({
+        from,
+        through: leave ? String(form.get('through')) : from,
+        time: leave ? undefined : String(form.get('time')),
+        reason: String(form.get('reason')).trim(),
+      }),
+    );
   }
   return (
     <form className="space-y-4" onSubmit={submit}>

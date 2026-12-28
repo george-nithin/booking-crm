@@ -1,6 +1,14 @@
 import { catalog } from './patient-catalog';
-import { logActivity, policy, practiceCatalog } from './practice';
-import { available, clinician, readHours, savedClinic, slotTimes, weekdays } from './clinic-hours';
+import { logActivity, policy, practiceCatalog, settings } from './practice';
+import {
+  available,
+  clinician,
+  readHours,
+  savedClinic,
+  slotTimes,
+  weekdays,
+  scheduleFor,
+} from './clinic-hours';
 import {
   dayKey,
   displayDate,
@@ -162,12 +170,14 @@ export function portalAppointments() {
   );
 }
 function slotsFor(db: Store, id: string, date: string) {
-  if (!practiceCatalog().doctors.some((d) => d.id === id && !d.inactive)) return [];
-  const hours = id === clinician.id ? readHours() : null;
-  const occupied = hours
-    ? savedClinic()?.visits.filter((v) => !v.portal && v.date === date && v.state !== 'Cancelled')
-    : [];
-  if ((!hours && !openDay(id, date)) || date < dayKey() || date > offset(90)) return [];
+  const doctor = practiceCatalog().doctors.find((d) => d.id === id && !d.inactive);
+  if (!doctor) return [];
+  const hours = scheduleFor(doctor, readHours(), settings()?.doctorBlocks);
+  const occupied =
+    id === clinician.id
+      ? savedClinic()?.visits.filter((v) => !v.portal && v.date === date && v.state !== 'Cancelled')
+      : [];
+  if (date < dayKey() || date > offset(90)) return [];
   const booked = db.accounts
     .flatMap((a) => a.data.bookings)
     .filter((b) => !b.cancelled && b.date === date && b.payment !== 'failed');
@@ -175,7 +185,7 @@ function slotsFor(db: Store, id: string, date: string) {
     id: time,
     label: displayTime(time),
     available:
-      (hours ? available(hours, date, time) : time !== '12:00') &&
+      available(hours, date, time) &&
       !occupied?.some((v) => v.time.slice(0, 2) === time.slice(0, 2)) &&
       new Date(date + 'T' + time).getTime() > Date.now() &&
       !booked.some(

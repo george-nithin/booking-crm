@@ -52,7 +52,7 @@ export function SearchTable({
   actions,
   initial = '',
 }: {
-  rows: { id: string; match: string; cells: ReactNode[] }[];
+  rows: { id: string; match: string; cells: ReactNode[]; open?: () => void }[];
   columns: string[];
   label: string;
   actions?: ReactNode;
@@ -100,7 +100,22 @@ export function SearchTable({
             </thead>
             <tbody>
               {results.map((row) => (
-                <tr key={row.id}>
+                <tr
+                  key={row.id}
+                  className={row.open ? 'cursor-pointer' : undefined}
+                  onClick={
+                    row.open
+                      ? (e) => {
+                          if (
+                            e.target instanceof Element &&
+                            e.target.closest('button,a,input,select,textarea,label')
+                          )
+                            return;
+                          if (window.getSelection()?.type !== 'Range') row.open?.();
+                        }
+                      : undefined
+                  }
+                >
                   {row.cells.map((cell, i) => (
                     <td key={columns[i]}>
                       {i > 0 && (

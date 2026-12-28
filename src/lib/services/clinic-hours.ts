@@ -1,5 +1,6 @@
 import type { Block, Schedule, Clinic } from '../doctor';
 import { catalog } from './patient-catalog';
+import { dayKey, type Doctor } from '../patient';
 
 export const clinician = catalog.doctors.find((d) => d.id === 'rao')!;
 export const clinicKey = 'careline.doctor.v1';
@@ -15,10 +16,30 @@ export function includesSlot(block: Omit<Block, 'id'>, date: string, time: strin
 }
 export function savedClinic(): Clinic | null {
   const raw = localStorage.getItem(clinicKey);
-  return raw ? JSON.parse(raw) : null;
+  if (!raw) return null;
+  const clinic: Clinic = JSON.parse(raw);
+  // Apply the same overnight queue rollover across all three workspaces.
+  const today = dayKey();
+  for (const visit of clinic.visits) {
+    if (visit.date < today && ['Waiting', 'Scheduled'].includes(visit.state))
+      visit.state = visit.portal ? 'Completed' : 'Cancelled';
+  }
+  return clinic;
 }
 export function readHours(): Schedule {
   return savedClinic()?.schedule ?? defaultHours;
+}
+export function scheduleFor(
+  doctor: Doctor,
+  clinic: Schedule,
+  blocks: Record<string, Block[]> = {},
+): Schedule {
+  if (doctor.id === clinician.id) return clinic;
+  return {
+    days: weekdays.map((_, i) => i).filter((i) => !doctor.daysOff.includes(i)),
+    times: defaultHours.times,
+    blocks: blocks[doctor.id] ?? [],
+  };
 }
 export function available(hours: Schedule, date: string, time: string) {
   return (

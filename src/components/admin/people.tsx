@@ -21,6 +21,10 @@ import {
   useAdmin,
 } from './common';
 import { AppointmentDialog, type Popup } from './appointment';
+import { Modal } from '../feedback';
+import { bookingGroups, patientChart } from '@/lib/profiles';
+import { PatientProfile } from '../profiles/patient';
+import { DoctorProfile } from './doctor-profile';
 
 type Section = 'patients' | 'doctors' | 'records';
 export function People({ section }: { section: Section }) {
@@ -51,8 +55,21 @@ export function People({ section }: { section: Section }) {
   );
 }
 type Props = { id: string | null; select: (id: string | null) => void };
+function RowActions({ view, edit }: { view: () => void; edit: () => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Button variant="secondary" onClick={view}>
+        View
+      </Button>
+      <Button variant="ghost" onClick={edit}>
+        Edit
+      </Button>
+    </div>
+  );
+}
 function Patients({ id, select }: Props) {
-  const { data, patient } = useAdmin();
+  const { data, patient, can } = useAdmin();
+  const [view, show] = useState<{ id: string; tab?: 'Bookings' | 'Visits' }>();
   const [popup, set] = useState<Popup | null>(null);
   return (
     <>
@@ -60,36 +77,51 @@ function Patients({ id, select }: Props) {
         label="patients"
         columns={['Patient', 'Contact', 'Date of birth', 'Appointments', 'Profile']}
         rows={data.patients.map((p) => {
-          const visits = data.appointments.filter((a) => a.patientId === p.id);
-          const next = visits.find(
-            (a) => a.date >= dayKey() && !['Completed', 'Cancelled', 'Failed'].includes(a.state),
+          const { upcoming, visits, total } = bookingGroups(
+            data.appointments.filter((a) => a.patientId === p.id),
           );
+          const next = upcoming[0];
+          const open = () => show({ id: p.id });
           return {
             id: p.id,
+            open,
             match: [p.name, p.id, p.profile.email, p.profile.phone].join(' '),
             cells: [
               <PatientLabel key="id" patient={p} />,
               <Line key="contact" title={p.profile.email || 'No email'} detail={p.profile.phone} />,
               p.profile.dob ? displayDate(p.profile.dob) : '—',
-              visits.length ? (
+              total ? (
                 <button
                   key="visits"
                   className="inline-link text-left"
-                  onClick={() => set({ type: 'list', ids: visits.map((a) => a.id), title: p.name })}
+                  onClick={() =>
+                    show({ id: p.id, tab: next || !visits.length ? 'Bookings' : 'Visits' })
+                  }
                 >
-                  {next ? displayDate(next.date) + ' · ' + displayTime(next.time) : 'View history'}
+                  {next
+                    ? displayDate(next.date) + ' · ' + displayTime(next.time)
+                    : visits.length
+                      ? 'View history'
+                      : 'View cancellations'}
                 </button>
               ) : (
                 'No visits'
               ),
-              <Button key="edit" variant="secondary" onClick={() => select(p.id)}>
-                Edit
-              </Button>,
+              <RowActions key="actions" view={open} edit={() => select(p.id)} />,
             ],
           };
         })}
       />
       {id !== null && <PatientForm p={patient(id)} close={() => select(null)} />}
+      {view && patient(view.id) && (
+        <Modal open wide title="Patient profile" onClose={() => show(undefined)}>
+          <PatientProfile
+            initialTab={view.tab}
+            chart={patientChart(data, view.id, can('clinical'))}
+            action={(a) => () => set({ type: 'edit', id: a.id })}
+          />
+        </Modal>
+      )}
       {popup && <AppointmentDialog popup={popup} set={set} />}
     </>
   );
@@ -142,6 +174,7 @@ function PatientForm({ p, close }: { p?: Client; close: () => void }) {
 }
 function Doctors({ id, select }: Props) {
   const { data, doctor } = useAdmin();
+  const [view, show] = useState('');
   return (
     <>
       <SearchTable
@@ -149,6 +182,7 @@ function Doctors({ id, select }: Props) {
         columns={['Doctor', 'Languages', 'Clinic days', 'Status', 'Profile']}
         rows={data.catalog.doctors.map((d) => ({
           id: d.id,
+          open: () => show(d.id),
           match: [d.name, d.specialty, ...d.languages].join(' '),
           cells: [
             <div key="doctor" className="flex items-center gap-3">
@@ -162,13 +196,12 @@ function Doctors({ id, select }: Props) {
               )
               .join(' · '),
             <Active key="status" inactive={d.inactive} />,
-            <Button key="edit" variant="secondary" onClick={() => select(d.id)}>
-              Edit
-            </Button>,
+            <RowActions key="actions" view={() => show(d.id)} edit={() => select(d.id)} />,
           ],
         }))}
       />
       {id !== null && <DoctorForm d={doctor(id)} close={() => select(null)} />}
+      {view && doctor(view) && <DoctorProfile doctor={doctor(view)} close={() => show('')} />}
     </>
   );
 }

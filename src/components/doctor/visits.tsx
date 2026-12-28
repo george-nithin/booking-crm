@@ -1,5 +1,8 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
+import type { PatientChart } from '@/lib/profiles';
+import { doctorService } from '@/lib/services/doctor-service';
+import { PatientProfile } from '../profiles/patient';
 import {
   ArrowUpRight,
   ArrowUpToLine,
@@ -368,10 +371,61 @@ export function FollowUps({ patientId }: { patientId?: string }) {
 
 export function RecordView({ id }: { id: string }) {
   const { data, open, change } = useDesk();
-  const [tab, setTab] = useState('History');
+  const [chart, setChart] = useState<PatientChart>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    doctorService
+      .patient(id)
+      .then((next) => {
+        if (live) {
+          setChart(next);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [data, id, attempt]);
+  if (failed || !data.people.some((p) => p.id === id))
+    return (
+      <div className="space-y-3">
+        <p role="alert">Patient record unavailable.</p>
+        <Button onClick={() => retry(attempt + 1)}>Retry</Button>
+      </div>
+    );
+  if (chart?.patient.id !== id) return <p role="status">Opening patient record…</p>;
+  return (
+    <PatientProfile
+      chart={chart}
+      action={(a) => {
+        const visit = data.visits.find((v) => v.id === a.id);
+        if (!visit) return;
+        return () =>
+          open({
+            type:
+              visit.state === 'Completed' || visit.state === 'In consultation'
+                ? 'consult'
+                : 'details',
+            id: visit.id,
+          });
+      }}
+      care={{
+        change,
+        reason: (visitId) => data.visits.find((v) => v.id === visitId)?.reason,
+        reports: doctorService.reports,
+        section: (tab) => <CareTasks key={tab} tab={tab} id={id} />,
+      }}
+    />
+  );
+}
+function CareTasks({ id, tab }: { id: string; tab: 'Cases' | 'Follow-ups' }) {
+  const { data, change } = useDesk();
   const { run, busy, error } = useAction();
-  const p = person(data, id);
-  const visits = data.visits.filter((v) => v.patientId === id).sort((a, b) => sequence(b, a));
   const files = data.files.filter((f) => f.patientId === id);
   const follow = tab === 'Follow-ups';
   function add(e: FormEvent<HTMLFormElement>) {
@@ -389,104 +443,55 @@ export function RecordView({ id }: { id: string }) {
     });
   }
   return (
-    <div className="space-y-5">
-      <div className="rounded-lg bg-primary-soft p-5">
-        <PatientIdentity p={p} />
-      </div>
-      <div className="flex flex-wrap gap-x-4 border-b border-gray-100">
-        {['History', 'Cases', 'Follow-ups'].map((name) => (
-          <button
-            className="desk-tab"
-            key={name}
-            aria-pressed={tab === name}
-            onClick={() => setTab(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      {tab === 'History' ? (
+    <div className="space-y-4">
+      <form key={tab} onSubmit={add} className="grid items-end gap-3 sm:grid-cols-2">
+        <TextField
+          id="text"
+          label={follow ? 'Follow-up task' : 'Case title'}
+          required
+          pattern=".*\S.*"
+          maxLength={140}
+        />
+        {follow && (
+          <TextField
+            type="date"
+            id="date"
+            label="Due date"
+            defaultValue={offset(7)}
+            min={dayKey()}
+            required
+          />
+        )}
+        <Button variant="dark" loading={busy}>
+          {follow ? <CalendarDays size={16} /> : <ClipboardList size={16} />}
+          {follow ? 'Add follow-up' : 'Open case'}
+        </Button>
+      </form>
+      <Message error={error} />
+      {follow ? (
+        <FollowUps patientId={id} />
+      ) : files.length ? (
         <div>
-          {visits.map((v) => (
-            <button
-              key={v.id}
-              className="row w-full text-left hover:bg-gray-50"
-              onClick={() =>
-                open({
-                  type:
-                    v.state === 'Completed' || v.state === 'In consultation'
-                      ? 'consult'
-                      : 'details',
-                  id: v.id,
-                })
-              }
-            >
-              <span className="flex-1 space-y-2">
-                <span className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{v.kind}</span>
-                  <StateBadge state={v.state} />
-                </span>
-                <span className="muted block">
-                  {displayDate(v.date)} · {displayTime(v.time)}
-                </span>
-                <span className="block whitespace-pre-wrap text-sm">{v.note || v.reason}</span>
-              </span>
-              <ChevronRight size={16} />
-            </button>
+          {files.map((file) => (
+            <div key={file.id} className="row flex-wrap justify-between">
+              <div>
+                <p className="font-semibold">{file.title}</p>
+                <p className="muted">
+                  {file.closed ? 'Closed' : 'Open'} · {displayDate(file.date)}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void run(() => change({ type: 'toggleCase', id: file.id }))}
+              >
+                {file.closed ? 'Reopen' : 'Close case'}
+              </Button>
+            </div>
           ))}
         </div>
       ) : (
-        <>
-          <form key={tab} onSubmit={add} className="grid items-end gap-3 sm:grid-cols-2">
-            <TextField
-              id="text"
-              label={follow ? 'Follow-up task' : 'Case title'}
-              required
-              pattern=".*\S.*"
-              maxLength={140}
-            />
-            {follow && (
-              <TextField
-                type="date"
-                id="date"
-                label="Due date"
-                defaultValue={offset(7)}
-                min={dayKey()}
-                required
-              />
-            )}
-            <Button variant="dark" loading={busy}>
-              {follow ? <CalendarDays size={16} /> : <ClipboardList size={16} />}
-              {follow ? 'Add follow-up' : 'Open case'}
-            </Button>
-          </form>
-          <Message error={error} />
-          {follow ? (
-            <FollowUps patientId={id} />
-          ) : files.length ? (
-            <div>
-              {files.map((file) => (
-                <div key={file.id} className="row flex-wrap justify-between">
-                  <div>
-                    <p className="font-semibold">{file.title}</p>
-                    <p className="muted">
-                      {file.closed ? 'Closed' : 'Open'} · {displayDate(file.date)}
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void run(() => change({ type: 'toggleCase', id: file.id }))}
-                  >
-                    {file.closed ? 'Reopen' : 'Close case'}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState title="No cases yet" detail="Open a case to track ongoing care." />
-          )}
-        </>
+        <EmptyState title="No cases yet" detail="Open a case to track ongoing care." />
       )}
     </div>
   );

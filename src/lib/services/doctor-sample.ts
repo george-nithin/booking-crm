@@ -1,7 +1,15 @@
-import type { Clinic, Person, Visit, VisitState } from '../doctor';
+import type { Clinic, Condition, Person, Visit, VisitState } from '../doctor';
 import { dayKey, offset } from '../patient';
 import { clinician, defaultHours } from './clinic-hours';
 
+// Also supplies the demo conditions for clinics saved before the chart was introduced.
+export function sampleConditions(): Condition[] {
+  return [
+    { id: 'MC-1', patientId: 'PT-1042', name: 'Hypertension' },
+    { id: 'MC-2', patientId: 'PT-1044', name: 'Type 2 diabetes' },
+    { id: 'MC-3', patientId: 'CLP-1', name: 'Seasonal allergies' },
+  ];
+}
 export function sampleClinic(): Clinic {
   const profiles: [string, number, string][] = [
     ['Priya Menon', 34, 'Female'],
@@ -111,6 +119,7 @@ export function sampleClinic(): Clinic {
   ];
   return {
     doctor: clinician,
+    conditions: sampleConditions(),
     people,
     visits,
     order: visits.filter((v) => v.state === 'Waiting').map((v) => v.id),

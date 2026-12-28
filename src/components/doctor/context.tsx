@@ -1,6 +1,7 @@
 'use client';
 import { createContext, useContext } from 'react';
-import type { Clinic, Update, Person, VisitState } from '@/lib/doctor';
+import type { Clinic, Update, Person } from '@/lib/doctor';
+import type { Appointment } from '@/lib/admin';
 import { Avatar, Badge } from '../ui';
 
 export type View =
@@ -43,7 +44,9 @@ export function Face({ patient, large = false }: { patient: Person; large?: bool
     />
   );
 }
-export function StateBadge({ state }: { state: VisitState }) {
+export function StateBadge({ state }: { state: Appointment['state'] }) {
+  if (state === 'Pending' || state === 'Failed')
+    return <Badge status={state === 'Pending' ? 'pending' : 'failed'} />;
   if (state === 'Waiting' || state === 'In consultation')
     return (
       <span

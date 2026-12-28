@@ -152,14 +152,16 @@ export function AddRecord({ close }: { close: () => void }) {
   );
 }
 
-function SavedReports({
+export function SavedReports({
   id,
   files,
   show,
+  load = adminService.reports,
 }: {
   id: string;
   files: Report[];
-  show: (value: boolean) => void;
+  show?: (value: boolean) => void;
+  load?: (id: string) => Promise<File[]>;
 }) {
   const [urls, setUrls] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
@@ -168,8 +170,7 @@ function SavedReports({
   useEffect(() => {
     let active = true;
     let links: string[] = [];
-    adminService
-      .reports(id)
+    load(id)
       .then((saved) => {
         if (!active) return;
         links = saved.map((file) => URL.createObjectURL(file));
@@ -182,7 +183,7 @@ function SavedReports({
       active = false;
       links.forEach((link) => URL.revokeObjectURL(link));
     };
-  }, [id, attempt]);
+  }, [id, attempt, load]);
   if (failed)
     return (
       <div className="space-y-2">
@@ -220,7 +221,7 @@ function SavedReports({
                     aria-label={(index === i ? 'Hide ' : 'Preview ') + file.name}
                     aria-expanded={index === i}
                     onClick={() => {
-                      show(i !== index);
+                      show?.(i !== index);
                       select(i === index ? null : i);
                     }}
                   >
