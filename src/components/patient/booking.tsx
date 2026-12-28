@@ -142,7 +142,7 @@ function Steps({ labels, step }: { labels: string[]; step: number }) {
 }
 
 export function BookingFlow({ start }: { start: Start }) {
-  const { patient, doctor, offer, offers, location, submit } = usePatient();
+  const { patient, doctor, offer, offers, location, submit, cancellation } = usePatient();
   const router = useRouter();
   const moving = patient.bookings.find((b) => b.id === start.move);
   const pass = usablePasses(patient, offers).find((p) => p.id === start.credit);
@@ -176,14 +176,14 @@ export function BookingFlow({ start }: { start: Start }) {
   const labels = ['Service or package', 'Doctor', 'Date & time', fixed ? 'Review' : 'Payment'];
   const hasSelectedDoctor = !!start.doctor && !fixed;
   const visibleOffers = offers.filter(
-    (o) => !hasSelectedDoctor || o.doctorIds.includes(start.doctor!),
+    (o) => !o.inactive && (!hasSelectedDoctor || o.doctorIds.includes(start.doctor!)),
   );
   if (openingResult) return <p role="status">Opening booking details…</p>;
   if (
     (start.move && (!moving || moving.visitStage || status(moving) !== 'confirmed')) ||
     (start.credit && !pass) ||
-    (service && !item) ||
-    (provider && !person) ||
+    (service && (!item || item.inactive)) ||
+    (provider && (!person || person.inactive)) ||
     (item && provider && !item.doctorIds.includes(provider))
   )
     return <Missing />;
@@ -329,8 +329,10 @@ export function BookingFlow({ start }: { start: Start }) {
               ]}
             />
             <p className="muted">
-              You can reschedule or cancel before the appointment starts. A used package is
-              non-refundable.
+              {cancellation?.notice
+                ? 'Cancellations require at least ' + cancellation.notice + ' hours of notice.'
+                : 'You can cancel before the appointment starts.'}{' '}
+              A used package is non-refundable.
             </p>
           </section>
           <section className="panel space-y-5">

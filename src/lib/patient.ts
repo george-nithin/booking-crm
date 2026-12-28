@@ -2,6 +2,7 @@ export type Role = 'patient' | 'doctor' | 'admin' | 'staff';
 export type Payment = 'paid' | 'pending' | 'failed' | 'refunded' | 'covered' | 'void';
 export type Refund = 'Requested' | 'Processing' | 'Refunded';
 export interface Doctor {
+  inactive?: boolean;
   id: string;
   name: string;
   specialty: string;
@@ -14,6 +15,8 @@ export interface Doctor {
 }
 export type Specialty = 'primary' | 'heart' | 'skin' | 'bones';
 export interface Offer {
+  categoryId?: string;
+  inactive?: boolean;
   id: string;
   name: string;
   specialty: Specialty;
@@ -53,6 +56,7 @@ export interface Profile {
   dob: string;
 }
 export interface Patient {
+  directoryId?: string;
   role: Role;
   profile: Profile;
   bookings: Booking[];
@@ -60,6 +64,7 @@ export interface Patient {
   read: boolean;
 }
 export interface Catalog {
+  cancellation?: { notice: number; days: number };
   doctors: Doctor[];
   offers: Offer[];
   location: string;

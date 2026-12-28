@@ -58,8 +58,8 @@ export function sampleClinic(): Clinic {
     visit(3, '11:00', 'Follow-up', 'Check in after the last appointment.', 'Waiting'),
     visit(4, '11:15', 'New consultation', 'Discuss family health history.', 'Waiting'),
     visit(5, '11:30', 'Routine check-up', 'Annual heart health review.', 'Waiting'),
-    visit(6, '14:15', 'Follow-up', 'Review visit summary.', 'Scheduled'),
-    visit(7, '15:15', 'New consultation', 'Initial visit.', 'Scheduled'),
+    visit(6, '15:00', 'Follow-up', 'Review visit summary.', 'Scheduled'),
+    visit(7, '16:00', 'New consultation', 'Initial visit.', 'Scheduled'),
     visit(8, '09:15', 'Report review', 'Lab review.', 'Completed', 0, 'Reports reviewed together.'),
     visit(9, '09:30', 'Consultation', 'Annual visit.', 'Completed', 0, 'Annual visit completed.'),
     visit(

@@ -1,6 +1,44 @@
 'use client';
-import { useEffect, useRef, useId, type ReactNode } from 'react';
+import { useEffect, useRef, useId, useState, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { Button } from './ui';
+
+export function DeskNotice({
+  text,
+  error,
+  undo,
+  dismiss,
+}: {
+  text: string;
+  error?: boolean;
+  undo?: () => void;
+  dismiss: () => void;
+}) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    // dnd-kit intercepts synthesized clicks for 50 ms after pointer release.
+    const timer = window.setTimeout(() => setReady(true), 64);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="desk-notice no-print" role={error ? 'alert' : 'status'}>
+      <span>{text}</span>
+      {undo && (
+        <button className="min-h-11 font-semibold underline" disabled={!ready} onClick={undo}>
+          Undo
+        </button>
+      )}
+      <button
+        className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-gray-700"
+        disabled={!ready}
+        onClick={dismiss}
+        aria-label="Dismiss"
+      >
+        <X size={18} />
+      </button>
+    </div>
+  );
+}
 
 export function Modal({
   open,

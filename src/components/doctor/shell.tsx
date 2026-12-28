@@ -10,14 +10,14 @@ import {
   ListOrdered,
   Menu,
   UsersRound,
-  X,
 } from 'lucide-react';
 import { dayKey } from '@/lib/patient';
 import { type Clinic, type Update } from '@/lib/doctor';
 import { doctorService } from '@/lib/services/doctor-service';
+import { adminService } from '@/lib/services/admin-service';
 import { Brand, Portrait } from '../patient/shared';
 import { ActionLink, Button } from '../ui';
-import { Modal } from '../feedback';
+import { DeskNotice, Modal } from '../feedback';
 import { DeskContext, useDesk, type View, type Notice } from './context';
 import { Consultation, FollowUps, RecordView, VisitDetails, WalkIn } from './visits';
 
@@ -130,6 +130,15 @@ function Dialog({ view }: { view: View }) {
           >
             Switch to patient portal
           </Link>
+          <div>
+            <Link
+              className="inline-link"
+              href="/admin"
+              onClick={() => adminService.switchDemo('owner')}
+            >
+              Open admin demo
+            </Link>
+          </div>
         </div>
       ) : view.type === 'followUps' ? (
         <FollowUps />
@@ -228,32 +237,21 @@ export function DoctorShell({ children }: { children: ReactNode }) {
       <main id="main" className="portal py-6 sm:py-8 lg:py-10">
         {children}
         {view && <Dialog key={view.type + ('id' in view ? view.id : '')} view={view} />}
-        <div role="status" aria-live="polite">
-          {notice && (
-            <div className="desk-notice">
-              <span>{notice.text}</span>
-              {notice.undo && (
-                <button
-                  className="min-h-11 font-semibold underline"
-                  onClick={() =>
+        {notice && (
+          <DeskNotice
+            key={notice.text}
+            text={notice.text}
+            dismiss={() => notify(null)}
+            undo={
+              notice.undo
+                ? () =>
                     void change({ type: 'order', order: notice.undo! }).catch((e) =>
                       notify({ text: e.message }),
                     )
-                  }
-                >
-                  Undo
-                </button>
-              )}
-              <button
-                className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-gray-700"
-                aria-label="Dismiss"
-                onClick={() => notify(null)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-          )}
-        </div>
+                : undefined
+            }
+          />
+        )}
       </main>
     </DeskContext.Provider>
   );

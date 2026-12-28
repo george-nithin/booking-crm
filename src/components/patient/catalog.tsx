@@ -30,7 +30,10 @@ function Options({
   );
 }
 export function Directory() {
-  const { doctors } = usePatient();
+  const { doctors: allDoctors, offers } = usePatient();
+  const doctors = allDoctors.filter(
+    (d) => !d.inactive && offers.some((o) => !o.inactive && o.doctorIds.includes(d.id)),
+  );
   const [term, setTerm] = useState('');
   const [specialty, setSpecialty] = useState('');
   const [language, setLanguage] = useState('');
@@ -98,7 +101,7 @@ export function Directory() {
 export function DoctorCard({ person, children }: { person: Doctor; children?: ReactNode }) {
   const { offers } = usePatient();
   const price = Math.min(
-    ...offers.filter((o) => o.doctorIds.includes(person.id)).map((o) => o.price),
+    ...offers.filter((o) => !o.inactive && o.doctorIds.includes(person.id)).map((o) => o.price),
   );
   return (
     <article className="panel flex flex-col gap-5">
@@ -132,7 +135,7 @@ export function DoctorCard({ person, children }: { person: Doctor; children?: Re
 export function DoctorPage({ id }: { id: string }) {
   const { doctor, offers, location } = usePatient();
   const person = doctor(id);
-  if (!person) return <Missing />;
+  if (!person || person.inactive) return <Missing />;
   return (
     <>
       <PageTitle title="Doctor profile" back={['/patient/doctors', 'Find doctors']} />
@@ -168,7 +171,7 @@ export function DoctorPage({ id }: { id: string }) {
         <section className="panel">
           <h2 className="title">Services & packages</h2>
           {offers
-            .filter((o) => o.doctorIds.includes(id))
+            .filter((o) => !o.inactive && o.doctorIds.includes(id))
             .map((o) => (
               <Link
                 className="row hover:underline"
@@ -216,7 +219,7 @@ export function Services({ packages }: { packages: boolean }) {
   const { offers } = usePatient();
   const [selected, setSelected] = useState<string[]>([]);
   const [compare, setCompare] = useState(false);
-  const items = offers.filter((o) => o.visits > 1 === packages);
+  const items = offers.filter((o) => !o.inactive && o.visits > 1 === packages);
   const choices = items.filter((o) => selected.includes(o.id));
   return (
     <>
@@ -328,7 +331,7 @@ export function Services({ packages }: { packages: boolean }) {
 export function ServicePage({ id, doctorId }: { id: string; doctorId?: string }) {
   const { offer, doctor, location } = usePatient();
   const item = offer(id);
-  if (!item) return <Missing />;
+  if (!item || item.inactive) return <Missing />;
   const pkg = item.visits > 1;
   const provider = doctorId && item.doctorIds.includes(doctorId) ? doctor(doctorId) : null;
   return (

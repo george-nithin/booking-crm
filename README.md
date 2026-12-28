@@ -1,6 +1,6 @@
 # Careline · Doctor Booking CRM
 
-Phase 3 includes the doctor workspace, patient portal and original design preview. This frontend uses Next.js App Router, TypeScript, Tailwind CSS, Inter and dnd-kit. The administrator and staff workspace is planned for Phase 4.
+Phase 4 includes administration, staff access, the doctor workspace, the patient portal and the original design preview. This frontend uses Next.js App Router, TypeScript, Tailwind CSS, Inter and dnd-kit.
 
 ## Run locally
 
@@ -10,6 +10,18 @@ npm run dev
 ```
 
 Open [Careline](http://localhost:3000/patient) on localhost or serve over HTTPS for Web Crypto. The first visit opens a fictional demo account. The [component preview](http://localhost:3000/preview) remains available.
+
+## Try the admin panel
+
+Open [Clinic overview](http://localhost:3000/admin) or choose **Open admin demo** from the patient or doctor account menu. The first admin visit adds fictional clinic bookings to the shared browser data.
+
+- Drag a future appointment in Week to change its day and time. Day also supports moving to another doctor who offers the service. Month preserves the time. Expand grouped visits to move any individual appointment. On touchscreens, press and hold before moving. Select an appointment with Enter or a tap to use the editor, cancel or review a payment. Use Undo to reverse a move.
+- The grid uses the clinic’s hourly slots. A conflict, a closed slot or an expired package prevents the move. A checked-in appointment stays fixed. Rearranging the waiting queue in the doctor workspace only changes call order.
+- Use **People** for patients, doctor profiles and medical records. Assign doctors to services or packages in **Catalogue**. Prices, active services and appointment changes carry across to the patient portal.
+- **Billing** lists payments, printable invoices, refunds and purchased packages. Collect a pending payment before the visit to confirm the appointment. A paid cancellation opens a refund request. Use **Review** to issue the simulated refund early.
+- Open **More** for staff, roles, policies and the audit log. The bell lists simulated notifications. The account menu switches to Jay (front desk), Tara (billing) or added staff. Staff can view the calendar. Their permissions control which changes and additional screens are available.
+
+The [admin service](src/lib/services/admin-service.ts) implements the [typed admin contract](src/lib/admin.ts). The route group is in `src/app/(admin)`. To reset the entire demo, clear `careline.admin.v1`, `careline.patient.v1` and `careline.doctor.v1` in local storage, plus `careline.role` and `careline.staff` in session storage. Refresh to recreate sample data. This clears all local demo changes.
 
 ## Try the doctor workspace
 
@@ -27,13 +39,13 @@ The [doctor service](src/lib/services/doctor-service.ts) implements [the typed w
 - Use the account menu to edit the profile or sign out. Create a new test account for an empty history, or select **Open demo account** on the sign-in page. The password reset code appears on screen.
 - Filter doctors, compare services or packages, and choose an appointment up to 90 days ahead in local time. Choose a Wednesday for Dr. Ananya Rao to try alternative dates.
 - Pick a payment outcome at checkout. Success creates an invoice, failure releases the slot, and pending holds it. **Check payment status** simulates settlement. Amounts are sample prices in Indian rupees.
-- Change a future appointment in **My bookings**. Cancelling a paid visit requests a refund. The mock service updates its status on the next data load, with processing after one calendar day and completion after three.
+- Change a future appointment in **My bookings**. Cancelling an eligible paid visit requests a refund. By default processing starts after one calendar day and completes after three. Administrators can set the cancellation deadline and processing time in **Policies**.
 - A package includes its first visit. Additional bookings use credits, and cancellation returns a credit. To refund an unused package, cancel its additional bookings first, then the original visit. Used packages cannot be refunded.
 - Find visits and payments under **History**. Open a paid transaction to print or save a PDF using the browser.
 
 ## Data and access
 
-Use fictional details and throwaway passwords only. This is a local simulation. Sign-in, role checks, availability, notifications and payments all run in the browser. No emails or payments are sent. Clearing the `careline.patient.v1` local storage entry and refreshing resets all demo accounts in that browser.
+Use fictional details and throwaway passwords only. This is a local simulation. Sign-in, role checks, availability, notifications and payments all run in the browser. No emails or payments are sent.
 
 The route group in `src/app/(patient)` separates public account pages from the guarded portal. [PatientService](src/lib/patient.ts) defines the typed API. Replace the [mock implementation](src/lib/services/patient-service.ts) to connect an API. Real patient data requires a backend with authenticated, authorized access and secure storage.
 

@@ -3,6 +3,7 @@ import { dayKey, displayDate, displayTime } from '../patient';
 import { available, clinicKey, includesSlot, slotTimes, savedClinic } from './clinic-hours';
 import { sampleClinic } from './doctor-sample';
 import { portalAppointments } from './patient-service';
+import { logActivity, practiceCatalog } from './practice';
 
 const uid = () => crypto.randomUUID();
 const roleKey = 'careline.role';
@@ -14,6 +15,7 @@ function role() {
 function clinic() {
   if (role() !== 'doctor') throw Error('Open the doctor demo to use this workspace.');
   const data = savedClinic() ?? sampleClinic();
+  data.doctor = practiceCatalog().doctors.find((d) => d.id === data.doctor.id) ?? data.doctor;
   const existing = data.visits;
   data.people = data.people.filter((p) => !p.id.startsWith('CLP-'));
   data.visits = existing.filter((v) => !v.portal);
@@ -231,6 +233,27 @@ export const doctorService: DoctorService = {
   async change(action) {
     const data = clinic();
     updateClinic(data, action);
-    return save(data);
+    save(data);
+    const label: Record<Update['type'], string> = {
+      order: 'Queue reordered',
+      walk: 'Walk-in added',
+      arrive: 'Patient checked in',
+      start: 'Consultation started',
+      return: 'Returned to queue',
+      note: 'Consultation updated',
+      case: 'Case created',
+      toggleCase: 'Case updated',
+      follow: 'Follow-up created',
+      toggleFollow: 'Follow-up updated',
+      hours: 'Availability updated',
+      block: 'Time blocked',
+      unblock: 'Block removed',
+    };
+    logActivity(
+      data.doctor.name,
+      label[action.type],
+      'id' in action ? action.id : 'Doctor workspace',
+    );
+    return data;
   },
 };

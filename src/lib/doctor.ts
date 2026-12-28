@@ -76,7 +76,7 @@ export function waitingToday(data: Clinic) {
     .filter((v) => v.date === today && v.state === 'Waiting')
     .sort((a, b) => data.order.indexOf(a.id) - data.order.indexOf(b.id));
 }
-export function sequence(a: Visit, b: Visit) {
+export function sequence(a: Pick<Visit, 'date' | 'time'>, b: Pick<Visit, 'date' | 'time'>) {
   return (a.date + a.time).localeCompare(b.date + b.time);
 }
 export function person(data: Clinic, id: string) {

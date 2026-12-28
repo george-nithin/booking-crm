@@ -1,7 +1,9 @@
 import { catalog } from './patient-catalog';
+import { logActivity, policy, practiceCatalog } from './practice';
 import { available, clinician, readHours, savedClinic, slotTimes, weekdays } from './clinic-hours';
 import {
   dayKey,
+  displayDate,
   displayTime,
   offset,
   status,
@@ -28,8 +30,8 @@ function emptyPatient(profile: Profile): Patient {
 }
 
 function openDay(id: string, date: string) {
-  return !catalog.doctors
-    .find((d) => d.id === id)!
+  return !practiceCatalog()
+    .doctors.find((d) => d.id === id)!
     .daysOff.includes(new Date(date + 'T12:00').getDay());
 }
 function nextOpen(id: string, days: number) {
@@ -59,7 +61,7 @@ function sample() {
       date,
       time,
       amount: catalog.offers.find((o) => o.id === offerId)!.price,
-      created: offset(-4, date),
+      created: offset(Math.min(-1, days - 4)),
       payment: 'paid',
     };
   }
@@ -107,6 +109,7 @@ function read(): Store {
     const db: Store = JSON.parse(raw);
     const visits = savedClinic()?.visits.filter((v) => v.portal) ?? [];
     // Reconcile expired holds and refunds on read, without a background job.
+    const refundDays = policy().days;
     for (const account of db.accounts) {
       for (const b of account.data.bookings) {
         const stage = visits.find(
@@ -121,7 +124,7 @@ function read(): Store {
           b.cancelled = b.date;
         }
         if (!b.cancelled || !b.refund || b.refund === 'Refunded') continue;
-        if (offset(3, b.cancelled) <= dayKey()) {
+        if (offset(refundDays, b.cancelled) <= dayKey()) {
           b.refund = 'Refunded';
           b.payment = 'refunded';
         } else if (b.cancelled < dayKey()) b.refund = 'Processing';
@@ -150,7 +153,7 @@ export function portalAppointments() {
         id: b.id,
         date: b.date,
         time: b.time,
-        patientId: 'CLP-' + (index + 1),
+        patientId: data.directoryId ?? 'CLP-' + (index + 1),
         name: data.profile.name,
         kind: offerFor(b.offerId).name,
         cancelled: !!b.cancelled,
@@ -159,6 +162,7 @@ export function portalAppointments() {
   );
 }
 function slotsFor(db: Store, id: string, date: string) {
+  if (!practiceCatalog().doctors.some((d) => d.id === id && !d.inactive)) return [];
   const hours = id === clinician.id ? readHours() : null;
   const occupied = hours
     ? savedClinic()?.visits.filter((v) => !v.portal && v.date === date && v.state !== 'Cancelled')
@@ -172,7 +176,7 @@ function slotsFor(db: Store, id: string, date: string) {
     label: displayTime(time),
     available:
       (hours ? available(hours, date, time) : time !== '12:00') &&
-      !occupied?.some((v) => v.time === time) &&
+      !occupied?.some((v) => v.time.slice(0, 2) === time.slice(0, 2)) &&
       new Date(date + 'T' + time).getTime() > Date.now() &&
       !booked.some(
         (b) => b.time === time && (b.doctorId === id || current(db)?.bookings.includes(b)),
@@ -184,7 +188,7 @@ function checkSlot(db: Store, doctor: string, date: string, time: string) {
     throw Error('That time is unavailable. Choose another slot.');
 }
 function offerFor(id: string) {
-  const offer = catalog.offers.find((o) => o.id === id);
+  const offer = practiceCatalog().offers.find((o) => o.id === id);
   if (!offer) throw Error('Select a service or package.');
   return offer;
 }
@@ -205,12 +209,12 @@ function changeBooking(
   if (request.type === 'book') {
     const s = request.selection;
     const offer = offerFor(s.offerId);
-    if (!offer.doctorIds.includes(s.doctorId))
+    if (offer.inactive || !offer.doctorIds.includes(s.doctorId))
       throw Error('Choose a doctor who offers this service.');
     checkSlot(db, s.doctorId, s.date, s.time);
     if (
       s.creditId &&
-      !usablePasses(p, catalog.offers).some(
+      !usablePasses(p, practiceCatalog().offers).some(
         (pass) => pass.id === s.creditId && pass.offerId === s.offerId && pass.expires >= s.date,
       )
     )
@@ -248,6 +252,11 @@ function changeBooking(
     b.date = request.date;
     b.time = request.time;
   } else {
+    if (
+      b.payment !== 'pending' &&
+      Date.parse(b.date + 'T' + b.time) - Date.now() < policy().notice * 3600000
+    )
+      throw Error('The cancellation deadline has passed. Contact the clinic.');
     if (p.bookings.some((other) => other.creditId === b.id && !other.cancelled))
       throw Error(
         'This package has other visits. Cancel future visits first. A partially used package cannot be refunded.',
@@ -259,6 +268,30 @@ function changeBooking(
   }
   p.bookings = [b, ...p.bookings.filter((other) => other.id !== b.id)];
   return b.id;
+}
+
+// Shared mock unit of work. Staff only receive patient data, never credential verifiers.
+export function patientDirectory() {
+  const db = read();
+  const entries = db.accounts.map(({ data }, index) => ({
+    id: data.directoryId ?? 'CLP-' + (index + 1),
+    data,
+  }));
+  function add(id: string, profile: Profile) {
+    const data: Patient = { ...emptyPatient(profile), directoryId: id };
+    db.accounts.push({ data, verifier: '' });
+    entries.push({ id, data });
+    return data;
+  }
+  function transact(id: string, request: Exclude<Command, { type: 'read' | 'update' }>) {
+    const index = entries.findIndex((e) => e.id === id);
+    if (index < 0) throw Error('Choose a patient.');
+    const patient = entries[index].data;
+    const bookingId = changeBooking({ ...db, active: index }, patient, request);
+    patient.read = false;
+    return bookingId;
+  }
+  return { entries, add, transact, commit: () => save(db) };
 }
 
 // Browser-only demonstration. No real credentials, medical records or payment details.
@@ -285,7 +318,14 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
 }
 export const patientService: PatientService = {
   async catalog() {
-    const copy = structuredClone(catalog);
+    const copy = structuredClone(practiceCatalog());
+    copy.cancellation = policy();
+    for (const offer of copy.offers) {
+      offer.doctorIds = offer.doctorIds.filter((id) =>
+        copy.doctors.some((d) => d.id === id && !d.inactive),
+      );
+      if (!offer.doctorIds.length) offer.inactive = true;
+    }
     const hours = readHours();
     copy.doctors.find((d) => d.id === clinician.id)!.daysOff = weekdays
       .map((_, i) => i)
@@ -364,7 +404,7 @@ export const patientService: PatientService = {
   async submit(request) {
     const db = read();
     const patient = requirePatient(db);
-    let bookingId;
+    let bookingId: string | undefined;
     if (request.type === 'update') {
       const email = emailOf(request.profile.email);
       if (db.accounts.some((a) => a.data !== patient && a.data.profile.email === email))
@@ -381,6 +421,21 @@ export const patientService: PatientService = {
       patient.read = false;
     }
     save(db);
+    const booking = patient.bookings.find((b) => b.id === bookingId);
+    if (booking && request.type !== 'read' && request.type !== 'update') {
+      const action = {
+        book: booking.payment === 'failed' ? 'Payment failed' : 'Appointment booked',
+        cancel: 'Appointment cancelled',
+        move: 'Appointment moved',
+        settle: 'Payment received',
+      }[request.type];
+      logActivity(
+        'Patient portal',
+        action,
+        booking.id + ' · ' + displayDate(booking.date) + ' · ' + displayTime(booking.time),
+        patient.profile.name,
+      );
+    }
     return { patient, bookingId };
   },
 };

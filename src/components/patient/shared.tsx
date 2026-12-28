@@ -78,6 +78,26 @@ export function Portrait({
   className?: string;
 }) {
   const colors = ['bg-primary-soft', 'bg-info-soft', 'bg-warning-soft', 'bg-gray-100'];
+  if (person.photo < 0)
+    return (
+      <span
+        aria-hidden="true"
+        className={
+          'shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold ' +
+          (large
+            ? 'absolute top-1/2 right-0 hidden size-40 -translate-y-1/2 text-3xl sm:flex'
+            : 'inline-flex text-sm ' + className)
+        }
+      >
+        {person.name
+          .replace(/^Dr\.\s*/, '')
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((s) => s[0])
+          .join('')
+          .toUpperCase()}
+      </span>
+    );
   const picture = (
     <span
       className="portrait"

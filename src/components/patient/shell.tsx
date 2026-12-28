@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Bell,
   ChevronDown,
+  LayoutDashboard,
   LogOut,
   Menu,
   PackageOpen,
@@ -13,6 +14,7 @@ import {
   WalletCards,
 } from 'lucide-react';
 import { doctorService } from '@/lib/services/doctor-service';
+import { adminService } from '@/lib/services/admin-service';
 import { displayDate, status } from '@/lib/patient';
 import { Modal } from '../feedback';
 import { Avatar, EmptyState } from '../ui';
@@ -161,6 +163,17 @@ function Header() {
               >
                 <Stethoscope size={18} />
                 Open doctor demo
+              </Link>
+              <Link
+                href="/admin"
+                className="menu-link"
+                onClick={() => {
+                  adminService.switchDemo('owner');
+                  setDialog('');
+                }}
+              >
+                <LayoutDashboard size={18} />
+                Open admin demo
               </Link>
               <button
                 className="menu-link"

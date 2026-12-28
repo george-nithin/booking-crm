@@ -25,10 +25,10 @@ const paymentLabels: Record<Payment, string> = {
   covered: 'Package credit',
   void: 'Voided',
 };
-function hasInvoice(b: Booking) {
+export function hasInvoice(b: Booking) {
   return ['paid', 'refunded', 'covered'].includes(b.payment);
 }
-function PaymentBadge({ booking: b }: { booking: Booking }) {
+export function PaymentBadge({ booking: b }: { booking: Booking }) {
   const tone = (
     {
       paid: 'confirmed',
@@ -84,9 +84,15 @@ export function Bookings() {
 }
 
 function CancelButton({ booking: b }: { booking: Booking }) {
-  const { submit } = usePatient();
+  const { submit, cancellation } = usePatient();
   const { error, run, busy } = useAction();
   const [open, setOpen] = useState(false);
+  if (
+    b.payment !== 'pending' &&
+    cancellation?.notice &&
+    Date.parse(b.date + 'T' + b.time) - Date.now() < cancellation.notice * 3600000
+  )
+    return <p className="muted">The cancellation deadline has passed. Contact the clinic.</p>;
   return (
     <>
       <Button variant="danger" onClick={() => setOpen(true)}>
@@ -284,42 +290,66 @@ export function Invoice({ id }: { id: string }) {
           </Button>
         </PageTitle>
       </div>
-      <article className="panel space-y-6 sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="title">Careline · Invoice {id}</h2>
-            <p className="muted mt-1">{location}</p>
-          </div>
-          <PaymentBadge booking={b} />
-        </div>
-        <Summary
-          items={[
-            ['Billed to', patient.profile.name],
-            ['Issue date', displayDate(b.created)],
-            ['Doctor', doctor(b.doctorId).name],
-            ['Payment method', b.method || 'Mock card'],
-          ]}
-        />
-        <div className="row justify-between border-t">
-          <div>
-            <p className="font-medium">{offer(b.offerId).name}</p>
-            <p className="muted">
-              {displayDate(b.date)} · {displayTime(b.time)}
-            </p>
-          </div>
-          <p>{money(b.amount)}</p>
-        </div>
-        <p className="flex items-center justify-between gap-3 font-semibold">
-          Total paid <span className="text-2xl">{money(b.amount)}</span>
-        </p>
-        {b.refund && (
-          <p>
-            Refund of {money(b.amount)} · {b.refund}
-          </p>
-        )}
-        <p className="muted">Demo invoice for a simulated transaction. No money was charged.</p>
-      </article>
+      <InvoiceDocument
+        booking={b}
+        patientName={patient.profile.name}
+        location={location}
+        doctorName={doctor(b.doctorId).name}
+        offerName={offer(b.offerId).name}
+      />
     </div>
+  );
+}
+
+export function InvoiceDocument({
+  booking: b,
+  patientName,
+  location,
+  doctorName,
+  offerName,
+}: {
+  booking: Booking;
+  patientName: string;
+  location: string;
+  doctorName: string;
+  offerName: string;
+}) {
+  return (
+    <article className="panel space-y-6 sm:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="title">Careline · Invoice {b.id}</h2>
+          <p className="muted mt-1">{location}</p>
+        </div>
+        <PaymentBadge booking={b} />
+      </div>
+      <Summary
+        items={[
+          ['Billed to', patientName],
+          ['Issue date', displayDate(b.created)],
+          ['Doctor', doctorName],
+          ['Payment method', b.method || 'Mock card'],
+        ]}
+      />
+      <div className="row justify-between border-t">
+        <div>
+          <p className="font-medium">{offerName}</p>
+          <p className="muted">
+            {displayDate(b.date)} · {displayTime(b.time)}
+          </p>
+        </div>
+        <p>{money(b.amount)}</p>
+      </div>
+      <p className="flex items-center justify-between gap-3 font-semibold">
+        Total paid <span className="text-2xl">{money(b.amount)}</span>
+      </p>
+      {b.refund && (
+        <p>
+          Refund of {money(b.amount)} · {b.refund}
+        </p>
+      )}
+      <p className="muted">Demo invoice for a simulated transaction. No money was charged.</p>
+    </article>
   );
 }
 
@@ -414,14 +444,15 @@ export function History({ payments }: { payments: boolean }) {
   );
 }
 export function Refunds() {
+  const { cancellation } = usePatient();
   return (
     <div className="mx-auto max-w-reading">
       <PageTitle title="Refunds" back={['/patient/history?tab=payments', 'Payment history']} />
       <section className="panel space-y-3">
         <h2 className="title">Refund status</h2>
         <p className="muted">
-          Refunds go back to the original payment method. In this demo, requests start processing
-          the next day and complete after three days.
+          Refunds go back to the original payment method within {cancellation?.days ?? 3} calendar{' '}
+          {cancellation?.days === 1 ? 'day' : 'days'}.
         </p>
         <Transactions refunds />
       </section>
