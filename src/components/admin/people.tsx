@@ -1,13 +1,13 @@
 'use client';
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Paperclip, Plus } from 'lucide-react';
 import { dayKey, displayDate, displayTime, type Doctor } from '@/lib/patient';
 import { weekdays } from '@/lib/services/clinic-hours';
-import type { Client, Entry } from '@/lib/admin';
-import { Button, Checkbox, TextField, SelectField } from '../ui';
+import type { Client } from '@/lib/admin';
+import { Button, Checkbox, TextField } from '../ui';
 import { PageTitle, Portrait } from '../patient/shared';
-import { Face } from '../doctor/context';
-import { Modal } from '../feedback';
+import { PatientLabel } from './patient-picker';
+import { AddRecord, RecordDetails } from './record-reports';
 import {
   Active,
   Details,
@@ -68,10 +68,7 @@ function Patients({ id, select }: Props) {
             id: p.id,
             match: [p.name, p.id, p.profile.email, p.profile.phone].join(' '),
             cells: [
-              <div key="id" className="flex items-center gap-3">
-                <Face patient={p} />
-                <Line title={p.name} detail={p.id} />
-              </div>,
+              <PatientLabel key="id" patient={p} />,
               <Line key="contact" title={p.profile.email || 'No email'} detail={p.profile.phone} />,
               p.profile.dob ? displayDate(p.profile.dob) : '—',
               visits.length ? (
@@ -269,10 +266,24 @@ function Records({ id, select }: Props) {
         columns={['Patient', 'Record', 'Author', 'Date', 'Details']}
         rows={data.records.map((r) => ({
           id: r.id,
-          match: [patient(r.patientId).name, r.title, r.author, r.patientId].join(' '),
-          cells: [
-            <Line key="client" title={patient(r.patientId).name} detail={r.patientId} />,
+          match: [
+            patient(r.patientId).name,
             r.title,
+            r.author,
+            r.patientId,
+            ...(r.reports ?? []).map((file) => file.name),
+          ].join(' '),
+          cells: [
+            <PatientLabel key="client" patient={patient(r.patientId)} />,
+            <div key="record">
+              {r.title}
+              {!!r.reports?.length && (
+                <span className="mt-1 flex items-center gap-1 text-xs text-gray-500">
+                  <Paperclip size={16} />
+                  {r.reports.length} {r.reports.length === 1 ? 'report' : 'reports'}
+                </span>
+              )}
+            </div>,
             r.author,
             displayDate(r.date),
             <Button key="view" variant="secondary" onClick={() => select(r.id)}>
@@ -281,42 +292,8 @@ function Records({ id, select }: Props) {
           ],
         }))}
       />
-      {id === '' && (
-        <Editor
-          title="Add record"
-          close={close}
-          command={(f) => ({
-            type: 'record',
-            patientId: text(f, 'patient'),
-            title: text(f, 'title'),
-            body: text(f, 'body'),
-          })}
-        >
-          <SelectField name="patient" label="Patient" required>
-            <option value="">Choose a patient</option>
-            {data.patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.id}
-              </option>
-            ))}
-          </SelectField>
-          <TextField id="title" label="Title" required maxLength={100} />
-          <Details label="Record details" name="body" />
-        </Editor>
-      )}
+      {id === '' && <AddRecord close={close} />}
       {current && <RecordDetails entry={current} close={close} />}
     </>
-  );
-}
-function RecordDetails({ entry, close }: { entry: Entry; close: () => void }) {
-  const { patient } = useAdmin();
-  return (
-    <Modal open title={entry.title} onClose={close}>
-      <Line
-        title={patient(entry.patientId).name}
-        detail={entry.author + ' · ' + displayDate(entry.date)}
-      />
-      <p className="mt-4 whitespace-pre-wrap">{entry.body}</p>
-    </Modal>
   );
 }

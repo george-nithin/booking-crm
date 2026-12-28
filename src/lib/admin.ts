@@ -2,6 +2,7 @@ import type { Booking, Catalog, Doctor, Offer, Profile, PackagePass } from './pa
 import type { Person, Schedule, VisitState } from './doctor';
 import { dayKey, offset } from './patient';
 import { slotTimes, available } from './services/clinic-hours';
+import type { Report } from './reports';
 
 export const rights = {
   schedule: 'Manage appointments',
@@ -25,6 +26,7 @@ export type Log = {
   recipient?: string;
 };
 export type Entry = {
+  reports?: Report[];
   id: string;
   patientId: string;
   title: string;
@@ -71,7 +73,7 @@ export type AdminAction =
   | { type: 'create'; patientId: string; offerId: string; to: Target; paid: boolean }
   | { type: 'cancel' | 'settle' | 'refund'; id: string }
   | { type: 'profile'; id: string; profile: Profile }
-  | { type: 'record'; patientId: string; title: string; body: string }
+  | { type: 'record'; patientId: string; title: string; body: string; files: File[] }
   | { type: 'doctor'; doctor: Doctor }
   | { type: 'category'; category: Category }
   | { type: 'offer'; offer: Offer }
@@ -81,6 +83,7 @@ export type AdminAction =
 export interface AdminService {
   load(): Promise<Dashboard | null>;
   change(action: AdminAction): Promise<Dashboard>;
+  reports(recordId: string): Promise<File[]>;
   switchDemo(id: string): void;
 }
 export function targetOf({ date, time, doctorId }: Target) {

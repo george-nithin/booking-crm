@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const button = (p: Page, name: string | RegExp) =>
   p.getByRole('button', { name, exact: typeof name === 'string' });
@@ -207,11 +208,101 @@ test('custom staff permissions grant access to records and exclude scheduling', 
   await expect(button(p, 'New appointment')).toHaveCount(0);
   await p.getByRole('link', { name: 'People' }).click();
   await button(p, 'Add record').click();
-  await p.getByRole('combobox', { name: 'Patient' }).selectOption('CLP-1');
+  await p.getByRole('combobox', { name: 'Patient' }).fill('CLP-1');
+  await p.getByRole('option', { name: /Maya Sharma/ }).click();
   await p.getByLabel('Title', { exact: true }).fill('Example record');
   await p.getByLabel('Record details').fill('Demo only');
   await button(p, 'Save changes').click();
   await expect(p.getByRole('row').filter({ hasText: 'Example record' })).toContainText('Sam Clark');
   await p.goto('/admin/staff');
   await expect(p.getByText('Access restricted')).toBeVisible();
+});
+
+test('patient photo search and multiple report attachments persist across a reload', async ({
+  page: p,
+}) => {
+  const sample = await p.context().newPage();
+  await sample.setContent('<p>Fictional lab report</p>');
+  const pdf = await sample.pdf();
+  const png = await sample.screenshot();
+  await sample.close();
+  await p.goto('/admin/records');
+  await button(p, 'Add record').click();
+  const form = p.getByRole('dialog');
+  const picker = form.getByRole('combobox', { name: 'Patient' });
+  await picker.click();
+  await expect(
+    form.getByRole('option', { name: /Meera Nair/ }).locator('.patient-face'),
+  ).toBeVisible();
+  await picker.fill('PT-1046');
+  await picker.press('Enter');
+  await expect(picker).toHaveValue('Meera Nair · PT-1046');
+  await expect(form.locator('.patient-face:visible')).toHaveCount(1);
+  await form.getByLabel('Title', { exact: true }).fill('Lab results');
+  const input = form.getByLabel('Attach reports');
+  await input.setInputFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await form
+    .locator('label')
+    .filter({ hasText: 'Choose files' })
+    .evaluate((target, bytes) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([new Uint8Array(bytes)], 'scan.png', { type: 'image/png' }));
+      target.dispatchEvent(
+        new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }),
+      );
+    }, Array.from(png));
+  await expect(button(p, 'Remove scan.png')).toBeVisible();
+  await button(p, 'Save changes').click();
+  await expect(form).toHaveCount(0);
+  await p.reload();
+  await p.getByLabel('Search records').fill('report.pdf');
+  const row = p.getByRole('row').filter({ hasText: 'Lab results' });
+  await expect(row).toContainText('Meera Nair');
+  await expect(row).toContainText('2 reports');
+  await row.getByRole('button', { name: 'View' }).click();
+  await expect(form.locator('.patient-face')).toBeVisible();
+  await button(p, 'Preview scan.png').click();
+  await expect(form.getByRole('img', { name: 'scan.png' })).toBeVisible();
+  await button(p, 'Preview report.pdf').click();
+  await expect(form.locator('object[type="application/pdf"]')).toBeVisible();
+  const downloaded = p.waitForEvent('download');
+  await form.getByRole('link', { name: 'Download report.pdf' }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe('report.pdf');
+  expect(await readFile(await file.path())).toEqual(pdf);
+});
+
+test('record picker and attachments validate incomplete or invalid input on mobile', async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 700 });
+  await p.goto('/admin/records');
+  await button(p, 'Add record').click();
+  const form = p.getByRole('dialog');
+  const picker = form.getByRole('combobox', { name: 'Patient' });
+  await picker.fill('unmatched');
+  await expect(form.getByText(/No patients found/)).toBeVisible();
+  await picker.press('Escape');
+  await expect(form).toBeVisible();
+  await picker.fill('Priya');
+  await form.getByRole('option', { name: /Priya Menon/ }).click();
+  await form.getByLabel('Title', { exact: true }).fill('Clinic report');
+  const input = form.getByLabel('Attach reports');
+  await input.setInputFiles({
+    name: 'report.exe',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('Example'),
+  });
+  await expect(form.getByText(/Choose a PDF/)).toBeVisible();
+  await input.setInputFiles({
+    name: 'test.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('Invalid file'),
+  });
+  await button(p, 'Save changes').click();
+  await expect(form.getByText(/does not match its file type/)).toBeVisible();
+  await button(p, 'Remove test.pdf').click();
+  await expect(form.getByText(/does not match its file type/)).toHaveCount(0);
+  await expect(form.getByLabel('Record details')).toHaveAttribute('required', '');
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

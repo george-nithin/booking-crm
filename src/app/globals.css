@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 
 :root {
+  --report-height: 60vh;
   --mint-light: #e1f3f0;
   --mint-deep: #b7e1dd;
   --photo-sheet: url('/clinicians.webp');
@@ -91,6 +92,10 @@ body {
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* The full field has a focus ring, including the patient photo and chevron. */
+.field:focus-within > input[role='combobox']:focus-visible {
+  outline: none;
 }
 button:not(:disabled),
 a {

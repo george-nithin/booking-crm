@@ -106,5 +106,5 @@ export function useAction() {
       setBusy(false);
     }
   }
-  return { busy, error, run };
+  return { busy, error, run, clearError: () => setError('') };
 }

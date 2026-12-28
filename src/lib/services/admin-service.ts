@@ -15,6 +15,8 @@ import { clinician, clinicKey, savedClinic } from './clinic-hours';
 import { sampleClinic } from './doctor-sample';
 import { initialSettings, settings, writeSettings } from './practice';
 import { patientDirectory } from './patient-service';
+import { prepareReports } from '../reports';
+import { reportStore } from './report-store';
 
 type Directory = ReturnType<typeof patientDirectory>;
 const uid = () => crypto.randomUUID().slice(0, 8).toUpperCase();
@@ -273,7 +275,11 @@ function locate<T extends { id: string }>(items: T[], id: string) {
   if (!found) throw Error('The item is no longer available.');
   return found;
 }
-function edit(ws: NonNullable<ReturnType<typeof readWorkspace>>, cmd: AdminAction) {
+function edit(
+  ws: NonNullable<ReturnType<typeof readWorkspace>>,
+  cmd: AdminAction,
+  recordId?: string,
+) {
   const { data, c, dir, conf } = ws;
   if (!data.access.includes(access[cmd.type])) throw Error('Your role cannot make this change.');
   const { doctors, offers } = conf.catalog;
@@ -381,9 +387,12 @@ function edit(ws: NonNullable<ReturnType<typeof readWorkspace>>, cmd: AdminActio
     }
     case 'record': {
       const patient = locate(data.patients, cmd.patientId);
-      if (!cmd.body.trim() || !cmd.title.trim()) throw Error('A title and details are required.');
+      if (!cmd.title.trim()) throw Error('Enter a record title.');
+      if (!cmd.body.trim() && !cmd.files.length)
+        throw Error('Add record details or attach a report.');
       conf.records.unshift({
-        id: uid(),
+        id: recordId ?? uid(),
+        reports: cmd.files.map(({ name, size, type }) => ({ name, size, type })),
         patientId: patient.id,
         title: cmd.title,
         body: cmd.body,
@@ -507,8 +516,32 @@ export const adminService: AdminService = {
   async change(action) {
     const ws = readWorkspace();
     if (!ws) throw Error('Access denied.');
-    edit(ws, action);
+    if (action.type === 'record' && action.files.length) {
+      if (!ws.data.access.includes('clinical')) throw Error('Access denied.');
+      const files = await prepareReports(action.files);
+      const id = crypto.randomUUID();
+      await reportStore.save(id, files);
+      try {
+        // Recheck access and apply the record to the latest snapshot after the file write.
+        const latest = readWorkspace();
+        if (!latest || latest.data.me.id !== ws.data.me.id)
+          throw Error('Account changed. Reopen the record form.');
+        edit(latest, { ...action, files }, id);
+      } catch (error) {
+        await reportStore.remove(id);
+        throw error;
+      }
+    } else edit(ws, action);
     return scoped(readWorkspace()!.data);
+  },
+  async reports(recordId) {
+    const ws = readWorkspace();
+    if (
+      !ws?.data.access.includes('clinical') ||
+      !ws.conf.records.some((r) => r.id === recordId && r.reports?.length)
+    )
+      throw Error('Report access denied.');
+    return reportStore.read(recordId);
   },
   switchDemo(id) {
     sessionStorage.setItem('careline.role', id === 'owner' ? 'admin' : 'staff');

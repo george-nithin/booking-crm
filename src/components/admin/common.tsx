@@ -147,11 +147,16 @@ export function Editor({
   children: ReactNode;
   label?: string;
 }) {
-  const { busy, error, save } = useSave(close);
+  const { busy, error, save, clearError } = useSave(close);
   return (
     <Modal open title={title} onClose={close}>
       <form
         className="space-y-4"
+        onChange={error ? clearError : undefined}
+        onClick={(e) => {
+          if (error && e.target instanceof Element && e.target.closest('button[type="button"]'))
+            clearError();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           save(command(new FormData(e.currentTarget)));
