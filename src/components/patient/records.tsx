@@ -233,10 +233,19 @@ export function BookingDetail({
               Check payment status
             </Button>
           )}
-          {state === 'confirmed' && (
+          {state === 'confirmed' && b.visitStage && (
+            <p role="status">
+              {b.visitStage === 'Waiting'
+                ? 'Checked in · Waiting for the doctor'
+                : 'Consultation in progress'}
+            </p>
+          )}
+          {state === 'confirmed' && !b.visitStage && (
             <ActionLink href={'/patient/book?move=' + id}>Reschedule</ActionLink>
           )}
-          {(state === 'confirmed' || state === 'pending') && <CancelButton booking={b} />}
+          {!b.visitStage && (state === 'confirmed' || state === 'pending') && (
+            <CancelButton booking={b} />
+          )}
           {b.refund && <ActionLink href={'/patient/refunds#' + id}>Track refund</ActionLink>}
           {item.visits > 1 && hasInvoice(b) && (
             <ActionLink variant="secondary" href="/patient/packages">

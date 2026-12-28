@@ -12,11 +12,11 @@ import type { ReactNode } from 'react';
 import type { Doctor, Offer } from '@/lib/patient';
 import { EmptyState } from '../ui';
 
-export function Brand() {
+export function Brand({ href = '/patient' }: { href?: string }) {
   return (
     <Link
       className="inline-flex min-h-11 items-center gap-2 text-2xl font-semibold tracking-title"
-      href="/patient"
+      href={href}
     >
       <span className="brand-mark size-9 bg-primary" aria-hidden="true" />
       Careline

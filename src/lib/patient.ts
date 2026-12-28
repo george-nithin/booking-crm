@@ -26,6 +26,7 @@ export interface Offer {
   validity: number;
 }
 export interface Booking {
+  visitStage?: 'Waiting' | 'In consultation' | 'Completed';
   id: string;
   doctorId: string;
   offerId: string;
@@ -126,6 +127,7 @@ export function displayTime(time: string) {
 export const money = (amount: number) => '₹' + amount.toLocaleString('en-IN');
 export function status(b: Booking) {
   if (b.cancelled) return 'cancelled';
+  if (b.visitStage) return b.visitStage === 'Completed' ? 'completed' : 'confirmed';
   if (b.payment === 'pending' || b.payment === 'failed') return b.payment;
   return new Date(b.date + 'T' + b.time).getTime() <= Date.now() ? 'completed' : 'confirmed';
 }

@@ -180,7 +180,7 @@ export function BookingFlow({ start }: { start: Start }) {
   );
   if (openingResult) return <p role="status">Opening booking details…</p>;
   if (
-    (start.move && (!moving || status(moving) !== 'confirmed')) ||
+    (start.move && (!moving || moving.visitStage || status(moving) !== 'confirmed')) ||
     (start.credit && !pass) ||
     (service && !item) ||
     (provider && !person) ||

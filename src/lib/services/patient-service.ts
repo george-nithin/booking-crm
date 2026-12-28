@@ -1,4 +1,5 @@
 import { catalog } from './patient-catalog';
+import { available, clinician, readHours, savedClinic, slotTimes, weekdays } from './clinic-hours';
 import {
   dayKey,
   displayTime,
@@ -21,7 +22,6 @@ type Store = {
 };
 const key = 'careline.patient.v1';
 const demo = 'maya@example.test';
-const times = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00', '17:00'];
 const emailOf = (email: string) => email.trim().toLowerCase();
 function emptyPatient(profile: Profile): Patient {
   return { role: 'patient', profile, passes: [], bookings: [], read: true };
@@ -105,9 +105,17 @@ function read(): Store {
   const raw = localStorage.getItem(key);
   if (raw) {
     const db: Store = JSON.parse(raw);
+    const visits = savedClinic()?.visits.filter((v) => v.portal) ?? [];
     // Reconcile expired holds and refunds on read, without a background job.
     for (const account of db.accounts) {
       for (const b of account.data.bookings) {
+        const stage = visits.find(
+          (v) => v.id === b.id && v.date === b.date && v.time === b.time,
+        )?.state;
+        b.visitStage =
+          stage === 'Waiting' || stage === 'In consultation' || stage === 'Completed'
+            ? stage
+            : undefined;
         if (b.payment === 'pending' && new Date(b.date + 'T' + b.time).getTime() <= Date.now()) {
           b.payment = 'void';
           b.cancelled = b.date;
@@ -133,16 +141,38 @@ function requirePatient(db: Store) {
   if (patient?.role !== 'patient') throw Error('Sign in as a patient to continue.');
   return patient;
 }
+// Only project the clinician's own appointment fields into the doctor demo.
+export function portalAppointments() {
+  return read().accounts.flatMap(({ data }, index) =>
+    data.bookings
+      .filter((b) => b.doctorId === clinician.id && b.payment !== 'failed')
+      .map((b) => ({
+        id: b.id,
+        date: b.date,
+        time: b.time,
+        patientId: 'CLP-' + (index + 1),
+        name: data.profile.name,
+        kind: offerFor(b.offerId).name,
+        cancelled: !!b.cancelled,
+        pending: b.payment === 'pending',
+      })),
+  );
+}
 function slotsFor(db: Store, id: string, date: string) {
-  if (!openDay(id, date) || date < dayKey() || date > offset(90)) return [];
+  const hours = id === clinician.id ? readHours() : null;
+  const occupied = hours
+    ? savedClinic()?.visits.filter((v) => !v.portal && v.date === date && v.state !== 'Cancelled')
+    : [];
+  if ((!hours && !openDay(id, date)) || date < dayKey() || date > offset(90)) return [];
   const booked = db.accounts
     .flatMap((a) => a.data.bookings)
     .filter((b) => !b.cancelled && b.date === date && b.payment !== 'failed');
-  return times.map((time, i) => ({
+  return slotTimes.map((time) => ({
     id: time,
     label: displayTime(time),
     available:
-      i !== 3 &&
+      (hours ? available(hours, date, time) : time !== '12:00') &&
+      !occupied?.some((v) => v.time === time) &&
       new Date(date + 'T' + time).getTime() > Date.now() &&
       !booked.some(
         (b) => b.time === time && (b.doctorId === id || current(db)?.bookings.includes(b)),
@@ -200,6 +230,8 @@ function changeBooking(
   }
   const b = p.bookings.find((item) => item.id === request.id);
   if (!b) throw Error('No matching booking.');
+  if (b.visitStage)
+    throw Error('This visit has already been checked in. Contact the clinic for changes.');
   if (status(b) !== 'confirmed' && status(b) !== 'pending')
     throw Error('This appointment can no longer be changed.');
   if (request.type === 'settle') {
@@ -253,7 +285,12 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
 }
 export const patientService: PatientService = {
   async catalog() {
-    return structuredClone(catalog);
+    const copy = structuredClone(catalog);
+    const hours = readHours();
+    copy.doctors.find((d) => d.id === clinician.id)!.daysOff = weekdays
+      .map((_, i) => i)
+      .filter((i) => !hours.days.includes(i));
+    return copy;
   },
   async current() {
     return current(read());
@@ -307,6 +344,7 @@ export const patientService: PatientService = {
       }
     }
     save(db);
+    sessionStorage.setItem('careline.role', db.active === null ? 'signed-out' : 'patient');
     return current(db);
   },
   async availability(doctorId, date) {

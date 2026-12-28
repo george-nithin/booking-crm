@@ -68,9 +68,11 @@ function NextVisit({ booking: b }: { booking?: Booking }) {
         <ActionLink href={'/patient/bookings/' + b.id}>
           View details <ArrowUpRight size={16} />
         </ActionLink>
-        <ActionLink variant="light" href={'/patient/book?move=' + b.id}>
-          Reschedule
-        </ActionLink>
+        {!b.visitStage && (
+          <ActionLink variant="light" href={'/patient/book?move=' + b.id}>
+            Reschedule
+          </ActionLink>
+        )}
       </div>
     </section>
   );

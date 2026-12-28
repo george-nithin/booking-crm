@@ -1,4 +1,12 @@
-# Clinician portraits
+# Careline portraits
+
+## Patient portraits
+
+The fictional [patient portrait sheet](../public/patients.webp) was generated using the built-in image generation tool and saved as WebP.
+
+Create one high fidelity photorealistic contact sheet for a fictional Indian healthcare app, exactly 12 different natural friendly portraits in a strict 4 column by 3 row grid of equal SQUARE cells. Landscape overall 4:3 image. Full bleed no gutters, no borders, no type or graphics. Each cell shows a different everyday Indian adult patient in a candid yet professionally photographed headshot, looking into camera, shoulders barely visible up to the top of their head with comfortable 8% clearance. Each face is centered to work inside a circular avatar crop, all consistent scale, with gentle window light and distinct softly blurred, bright, muted indoor or outdoor backgrounds. Real people feel, diverse natural skin tones, textures and hairstyles, casual everyday clothes without medical attire. Top row left to right: 1 woman age 34 with long loose wavy dark hair, smile and simple cream blouse on warm peach background, 2 bearded man age 42 in blue casual shirt, 3 older woman age 58 wearing glasses with gray-streaked hair and a small bindi, 4 young clean shaven man age 27 with curly black hair. Middle row: 5 woman age 29 in a dusty pink top with straight dark hair, 6 smiling silver-haired man age 64 with glasses and white mustache, 7 woman age 47 with curly shoulder length hair, 8 man age 37 with a trimmed beard and glasses. Bottom row: 9 woman age 26, 10 man age 52 with mustache, 11 woman age 61 with white hair, 12 man age 30. No illustration, logos, words or other people in the background.
+
+## Clinician asset
 
 The fictional clinicians in [public/clinicians.webp](../public/clinicians.webp) were generated using the built-in image generation tool. The six portraits share one transparent WebP sprite sheet and use CSS positioning for the directory and appointment card.
 

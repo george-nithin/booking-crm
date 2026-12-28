@@ -1,6 +1,6 @@
 # Careline · Doctor Booking CRM
 
-Phase 2 includes the patient portal and the original design preview. This frontend uses Next.js App Router, TypeScript, Tailwind CSS and Inter. The doctor and staff workspaces are planned for later phases.
+Phase 3 includes the doctor workspace, patient portal and original design preview. This frontend uses Next.js App Router, TypeScript, Tailwind CSS, Inter and dnd-kit. The administrator and staff workspace is planned for Phase 4.
 
 ## Run locally
 
@@ -10,6 +10,17 @@ npm run dev
 ```
 
 Open [Careline](http://localhost:3000/patient) on localhost or serve over HTTPS for Web Crypto. The first visit opens a fictional demo account. The [component preview](http://localhost:3000/preview) remains available.
+
+## Try the doctor workspace
+
+Open [the queue](http://localhost:3000/doctor) or select **Open doctor demo** in the patient account menu. Use the doctor's account menu to switch back. The mock clinician is Dr. Ananya Rao.
+
+- Drag the six-dot handle with a mouse or touch. Keyboard users can focus a handle, press Space, use the arrow keys and press Space again. Escape cancels. The row menu also moves a patient up, down or to the front. Undo restores the previous order. Scheduled times stay fixed.
+- Check in patients from **Scheduled** or add a walk-in. The next patient appears in the mint panel. On mobile, tap a patient to open it. Start a consultation, save notes or finish the visit to advance the queue. Only one consultation can run at once.
+- Open **Patients** to find a record, manage cases and create dated follow-up tasks. The bell opens the follow-up list. **Calendar** shows appointments by date and status.
+- Under **Availability**, select recurring days and slots, add leave or block a time. Changes affect Dr. Rao's slots in the patient portal on the same browser and origin. Existing patient reservations are protected. Visits paid through the portal appear in the doctor's calendar. A checked-in visit can no longer be rescheduled by the patient.
+
+The [doctor service](src/lib/services/doctor-service.ts) implements [the typed workspace contract](src/lib/doctor.ts). Its sample queue is created on first use. Clear `careline.doctor.v1` and refresh to reset the doctor demo. Queue order and notes persist locally between sessions. Mock role switching uses `careline.role` in session storage. Use only fictional data.
 
 ## Try the portal
 

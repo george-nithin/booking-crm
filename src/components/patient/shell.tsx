@@ -2,7 +2,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Bell, ChevronDown, LogOut, Menu, PackageOpen, UserRound, WalletCards } from 'lucide-react';
+import {
+  Bell,
+  ChevronDown,
+  LogOut,
+  Menu,
+  PackageOpen,
+  Stethoscope,
+  UserRound,
+  WalletCards,
+} from 'lucide-react';
+import { doctorService } from '@/lib/services/doctor-service';
 import { displayDate, status } from '@/lib/patient';
 import { Modal } from '../feedback';
 import { Avatar, EmptyState } from '../ui';
@@ -141,6 +151,17 @@ function Header() {
                   {text}
                 </Link>
               ))}
+              <Link
+                href="/doctor"
+                className="menu-link"
+                onClick={() => {
+                  doctorService.openDemo();
+                  setDialog('');
+                }}
+              >
+                <Stethoscope size={18} />
+                Open doctor demo
+              </Link>
               <button
                 className="menu-link"
                 onClick={() => void run(() => authenticate({ type: 'logout' }))}
