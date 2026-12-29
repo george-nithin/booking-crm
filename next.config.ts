@@ -1,3 +1,9 @@
 import type { NextConfig } from 'next';
-const config: NextConfig = { outputFileTracingRoot: process.cwd(), devIndicators: false };
+
+const config: NextConfig = {
+  output: 'standalone',
+  outputFileTracingRoot: process.cwd(),
+  devIndicators: false,
+};
+
 export default config;
